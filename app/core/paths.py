@@ -7,28 +7,38 @@
 
 布局约定：代码在 app/，配置 config.json 在根，运行时产物在 data/（库/缓存/pid），
 日志在 logs/，备份归档在 backup/，插件一律在 app/plugins/installed/<插件目录>/。
+
+v2.20.0 测试配置隔离：环境变量 MODEL_GATEWAY_HOME 把**运行时产物**（config/data/logs/
+backup/docs）整体重定向到另一目录——回归套件用它在 TEST_HOME 里跑，与生产配置/库/
+备份彻底隔绝（硬杀/异常/并发都不可能再污染生产）。生产不设该变量时 RUNTIME_HOME =
+PROJECT_ROOT，以下常量逐项等价、零影响。STATIC_DIR/PLUGINS_DIR 是代码资产，保持
+代码侧锚定，不随 RUNTIME_HOME 重定向。
 """
+import os
 from pathlib import Path
 
 # app/core/paths.py → parents: [0]=core, [1]=app, [2]=仓库根
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-# 运行时数据（仓库根 data/）：数据库/缓存/pid 等进程产物与代码隔离
-DATA_DIR = PROJECT_ROOT / "data"
-CONFIG_PATH = PROJECT_ROOT / "config.json"
-DB_PATH = DATA_DIR / "gateway.db"
-LOG_DIR = PROJECT_ROOT / "logs"
-LOG_FILE = LOG_DIR / "gateway.log"
-STATIC_DIR = PROJECT_ROOT / "static"
-DOCS_DIR = PROJECT_ROOT / "docs"
-FRONTEND_PATH = STATIC_DIR / "index.html"       # /admin 面板（FRONTEND_ADMIN 的历史别名）
-FRONTEND_ADMIN = FRONTEND_PATH
-FRONTEND_HFADMIN = STATIC_DIR / "hfadmin.html"  # /hfadmin 面板
-REASONING_PROBE_CACHE = DATA_DIR / "reasoning_probe_cache.json"
-DEV_PID_PATH = DATA_DIR / "dev8651.pid"         # 8651 开发实例 pid（scripts/start|stop_dev_8651.ps1）
+# 运行时根（v2.20.0：MODEL_GATEWAY_HOME 可重定向，回归隔离用；生产缺省=仓库根）
+RUNTIME_HOME = Path(os.environ.get("MODEL_GATEWAY_HOME") or PROJECT_ROOT)
 
-# 备份统一归档（仓库根 backup/）：按类型分目录，代码写入备份一律经这里的常量
-BACKUP_DIR = PROJECT_ROOT / "backup"
+# 运行时数据（RUNTIME_HOME/data/）：数据库/缓存/pid 等进程产物与代码隔离
+DATA_DIR = RUNTIME_HOME / "data"
+CONFIG_PATH = RUNTIME_HOME / "config.json"
+DB_PATH = DATA_DIR / "gateway.db"
+LOG_DIR = RUNTIME_HOME / "logs"
+LOG_FILE = LOG_DIR / "gateway.log"
+STATIC_DIR = PROJECT_ROOT / "static"             # 代码资产：保持代码侧锚定
+DOCS_DIR = RUNTIME_HOME / "docs"
+FRONTEND_PATH = STATIC_DIR / "index.html"        # /admin 面板（FRONTEND_ADMIN 的历史别名）
+FRONTEND_ADMIN = FRONTEND_PATH
+FRONTEND_HFADMIN = STATIC_DIR / "hfadmin.html"   # /hfadmin 面板
+REASONING_PROBE_CACHE = DATA_DIR / "reasoning_probe_cache.json"
+DEV_PID_PATH = DATA_DIR / "dev8651.pid"          # 8651 开发实例 pid（scripts/start|stop_dev_8651.ps1）
+
+# 备份统一归档（RUNTIME_HOME/backup/）：按类型分目录，代码写入备份一律经这里的常量
+BACKUP_DIR = RUNTIME_HOME / "backup"
 CONFIG_BAK_PATH = BACKUP_DIR / "config" / "config.json.bak"                 # scheduler 9-20 点每小时备份 + 最新版指针
 CONFIG_BAK_DIR = BACKUP_DIR / "config"                                      # 工具类带后缀备份（.bak_xxx）
 CONFIG_HISTORY_DIR = BACKUP_DIR / "config_history"                          # v2.17.0 配置版本链（save_config 每次落盘前快照，720 份/30 天）

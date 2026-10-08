@@ -138,21 +138,22 @@ def _gen_status_of(model_id: str, rec: dict | None) -> str | None:
     return None
 
 
-def _maybe_auto_probe(model: dict, providers: list[dict]) -> bool:
-    """v2.19.0：勾选 reasoning_auto 的模型保存后自动探测一次（后台线程，同「重新探测」机制）。
+def _reasoning_selfheal_on_save(model: dict, providers: list[dict]) -> bool:
+    """v2.20.0 勾选「支持思考映射」的保存自愈链（后台线程，与探测共用 inflight）：
 
-    仅当该上游组合还没有实测结论时才发请求（有缓存=跳过，不烧配额）；
-    探测失败只落缓存结论（面板徽章「🔴 探测失败」提示），绝不影响模型本身使用。"""
+    - 未勾选 → 什么都不做（已有映射也不校验——用户只是改其它参数，零请求）；
+    - 勾选 + 已有映射 → verify_mapping 实测校验现有映射：通过即结束；失败转入探测；
+    - 探测（校验失败 force 重测；无映射初始化 force=False 有缓存跳过）：拿到结论自动写入
+      该模型并热重载（试到哪个可以就保留哪个）；无结论 → 保留旧映射 + 失败态，
+      面板「⚠️ 校验失败」提示提供文档（→ 🤖 文档生成，其失败自带换文档提示，链路闭环）。
+    全部结论落探测缓存 rec.last_verify，GET /admin/reasoning 以 map_verify 暴露。"""
     from app.tools import probe_reasoning
     if not model.get("reasoning_auto") or model.get("modality") in ("embedding", "rerank"):
         return False
     targets = probe_reasoning.build_targets({"providers": providers, "models": [model]})
     if not targets or targets[0]["protocol"] not in ("openai", "anthropic"):
         return False
-    t = targets[0]
     mid = model["id"]
-    if probe_reasoning.load_cache().get(t["key"], {}).get("calls"):
-        return False  # 已有实测结论，跳过
     if mid in _reasoning_probe_inflight:
         return False
     _reasoning_probe_inflight.add(mid)
@@ -160,15 +161,80 @@ def _maybe_auto_probe(model: dict, providers: list[dict]) -> bool:
 
     def _run():
         try:
-            probe_reasoning.probe_single(model, providers, force=False)
-            logging.getLogger(__name__).info(f"[思考探测] 模型 {mid} 保存后自动探测完成（结论已写缓存）")
+            _selfheal_worker(mid, targets[0], dict(model), providers)
         except Exception:
-            logging.getLogger(__name__).exception(f"[思考探测] 模型 {mid} 保存后自动探测失败")
+            logging.getLogger(__name__).exception(f"[思考自愈] 模型 {mid} 自愈链异常")
         finally:
             _reasoning_probe_inflight.discard(mid)
 
     threading.Thread(target=_run, daemon=True).start()
     return True
+
+
+def _selfheal_worker(mid: str, target: dict, model: dict, providers: list[dict]):
+    """自愈链线程体：校验现有映射 → 失败则探测 → 结论自动生效。结果落探测缓存。"""
+    from app.main import pool as _pool
+    from app.tools import probe_reasoning
+    logger = logging.getLogger(__name__)
+    ts = time.strftime("%Y-%m-%d %H:%M:%S")
+    key = target["key"]
+    current_map = model.get("reasoning_map") or {}
+
+    def _merge_cache(mutate):
+        cache = probe_reasoning.load_cache()  # 重读：避免覆盖并发探测/生成刚写入的其他组合条目
+        rec = cache.get(key) or {"ts": ts, "protocol": target["protocol"], "name": target["name"]}
+        mutate(rec)
+        cache[key] = rec
+        probe_reasoning.save_cache(cache)
+        return rec
+
+    if current_map:
+        vres = probe_reasoning.verify_mapping(target, current_map)
+        _merge_cache(lambda rec: rec.update({"last_verify": {
+            "ok": vres["ok"], "ts": ts, "errors": vres["errors"][:5],
+            "lens": vres["lens"], "baseline": vres["baseline"]}}))
+        if vres["ok"]:
+            logger.info(f"[思考自愈] 模型 {mid} 现有映射实测校验通过（{len(vres['lens'])} 档）")
+            return
+        logger.warning(f"[思考自愈] 模型 {mid} 现有映射校验失败：{vres['errors'][:2]}，转入探测")
+
+    suggested = probe_reasoning.probe_single(model, providers, force=bool(current_map))
+    if not suggested:
+        # 探测也无结论：保留旧映射 + 失败态（徽章「⚠️ 校验失败」引导提供文档）
+        def _fail(rec):
+            rec["last_verify"] = rec.get("last_verify") or {
+                "ok": False, "ts": ts, "errors": ["探测未得到可用映射（上游拒绝或无梯度）"],
+                "lens": {}, "baseline": 0}
+            if current_map:
+                rec.setdefault("notes", []).append(
+                    "保存自愈：现有映射校验失败且探测无结论，已保留原映射，请提供文档")
+        _merge_cache(_fail)
+        logger.warning(f"[思考自愈] 模型 {mid} 探测无结论（{'已保留原映射，' if current_map else ''}请提供文档）")
+        return
+
+    # 探测结论自动生效：写入该模型 + 经主循环热重载（探测结论本身已实测：off 有效性 + 梯度）
+    note = ("保存自愈：现有映射校验失败，已自动换用实测探测映射" if current_map
+            else "保存自愈：已自动采用实测探测映射")
+    config = load_config()
+    tgt = next((m for m in config.get("models", []) if m.get("id") == mid), None)
+    if tgt is None:
+        logger.warning(f"[思考自愈] 模型 {mid} 已不存在，跳过写入")
+        return
+    tgt["reasoning_map"] = suggested
+    save_config(config)
+    _loop = probe_reasoning._main_loop
+    if _loop and _loop.is_running():
+        asyncio.run_coroutine_threadsafe(_reload_pool_async(), _loop).result(30)
+    _merge_cache(lambda rec: (rec.update({"last_verify": {
+        "ok": True, "ts": time.strftime("%Y-%m-%d %H:%M:%S"), "errors": [],
+        "lens": {}, "baseline": 0, "source": "probe-adopted"}}),
+        rec.setdefault("notes", []).append(note)))
+    logger.info(f"[思考自愈] 模型 {mid} 自愈完成：已写入实测探测映射（{len(suggested)} 档）")
+
+
+async def _reload_pool_async():
+    from app.main import pool as _pool
+    _pool.reload()
 
 
 def _probe_key_of(m: dict, providers: dict, protocol_default: str = "openai") -> str:
@@ -220,6 +286,8 @@ async def get_reasoning(_=Depends(verify_admin)):
             "gen_status": _gen_status_of(mid, rec),
             "gen_time": (rec.get("ts") or None) if rec and rec.get("source") == "llm-doc" else None,
             "gen_fail_reason": (rec.get("fail_reason") or None) if rec and rec.get("source") == "llm-doc" else None,
+            # v2.20.0 保存自愈链：现有映射的实测校验结论（勾选模型保存时产生）
+            "map_verify": rec.get("last_verify") or None,
             # v2.19.0 自动探测勾选：探测进行中/失败状态（失败不影响使用，引导改用文档生成）
             "probe_running": mid in _reasoning_probe_inflight,
             "probe_failed": bool(rec) and not rec.get("source")
@@ -241,13 +309,11 @@ async def get_reasoning(_=Depends(verify_admin)):
         gen_pools = search_summary.summary_candidates(_pool)
     except Exception:
         gen_pools = []
-    from app.core import reasoning as _reasoning_mod
     return {
         "default_reasoning_effort": config.get("default_reasoning_effort", "low"),
         "levels": levels,
         "gen_pool": gen_pool_now,
         "gen_pools": gen_pools,
-        "templates": _reasoning_mod.REASONING_TEMPLATES,
         "summary": {"models": len(models), "with_map": with_map, "without_map": len(models) - with_map},
         "models": models,
     }
@@ -630,7 +696,7 @@ async def add_model(request: Request, _=Depends(verify_admin)):
 
     # v2.15.3 起新增模型默认不再自动探测；v2.19.0 勾选「支持思考映射」的模型例外——
     # 保存后后台实测一次（无缓存记录才发请求），失败只落缓存结论（徽章提示），不影响使用
-    auto_probe_started = _maybe_auto_probe(entry, providers)
+    auto_probe_started = _reasoning_selfheal_on_save(entry, providers)
 
     return {"ok": True, "model": entry, "auto_probe_started": auto_probe_started}
 
@@ -827,7 +893,7 @@ async def update_model(model_id: str, request: Request, _=Depends(verify_admin))
     save_config(config)
     restart_scheduler()
     # v2.19.0 勾选「支持思考映射」的模型保存后自动探测（无缓存记录才发请求）
-    auto_probe_started = _maybe_auto_probe(models[idx], config.get("providers", []))
+    auto_probe_started = _reasoning_selfheal_on_save(models[idx], config.get("providers", []))
     return {"ok": True, "model": models[idx], "auto_probe_started": auto_probe_started}
 
 

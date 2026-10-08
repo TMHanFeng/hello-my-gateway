@@ -30,10 +30,10 @@ import httpx
 # v2.14.0 路径收敛：配置/缓存/报告一律取 app.core.paths 常量（缓存归 data/，绝不写在代码目录旁）。
 # sys.path 引导保证本文件也能脱离 -m 以脚本方式直跑。
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from app.core.paths import CONFIG_PATH, PROJECT_ROOT, REASONING_PROBE_CACHE
+from app.core.paths import CONFIG_PATH, REASONING_PROBE_CACHE, RUNTIME_HOME
 
 CACHE_PATH = REASONING_PROBE_CACHE                      # data/reasoning_probe_cache.json
-REPORT_PATH = PROJECT_ROOT / "思考参数探测报告.md"
+REPORT_PATH = RUNTIME_HOME / "思考参数探测报告.md"       # 运行时产物：随 MODEL_GATEWAY_HOME 重定向
 
 PROBE_PROMPT = "一个房间里有3支蜡烛，吹灭了2支，最后房间里还剩下几支？请简要回答。"
 OPENAI_MAX_TOKENS = 1200

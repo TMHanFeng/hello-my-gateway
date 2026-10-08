@@ -2,7 +2,8 @@
 """计费回归套件(问题24 不变量固化)+ 思考/估算回归。
 
 用法:python test_billing_regression.py
-- 自行启动隔离实例(端口 8651,共享 data/gateway.db,结束清理测试数据),不影响 8650 生产。
+- 自行启动隔离实例(端口 8651,经 MODEL_GATEWAY_HOME 重定向到 data/test_home 运行时隔离区),
+  config/db/logs/backup 全部落在 TEST_HOME,与生产配置/库/备份彻底隔绝(v2.20.0),不影响 8650 生产。
 - mock 上游(127.0.0.1:8125):流式 SSE / 非流式 JSON,usage 可控,记录收到的请求体。
 - 全部断言通过 exit 0;任何失败 exit 1(优化阶段必须全绿才继续)。
 """
@@ -10,6 +11,7 @@ import asyncio
 import io
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -24,6 +26,9 @@ BASE = "http://127.0.0.1:8651"
 MOCK_PORT = 8125
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 本文件在 tests/ 下，REPO 取仓库根
 sys.path.insert(0, REPO)  # 使测试进程可直接 import app.*（脚本方式运行时 sys.path[0] 是 tests/）
+# v2.20.0 运行时隔离区：config/db/logs/backup 全在其中，跑前重建、跑完删除
+TEST_HOME = os.path.join(REPO, "data", "test_home")
+PROBE_CACHE = os.path.join(TEST_HOME, "data", "reasoning_probe_cache.json")
 USAGE = {"prompt_tokens": 100, "completion_tokens": 33, "total_tokens": 133}
 REFS = [{"title": "参考1", "url": "https://example.com/a"}, {"title": "参考2", "url": "https://example.com/b"}]
 
@@ -262,16 +267,13 @@ class MockHandler(BaseHTTPRequestHandler):
 srv = HTTPServer(("127.0.0.1", MOCK_PORT), MockHandler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-cfg = json.load(open(os.path.join(REPO, "config.json"), encoding="utf-8"))
-ADMIN = {"Authorization": "Bearer " + cfg["server"]["api_key"], "Content-Type": "application/json"}
-os.makedirs(os.path.join(REPO, "data"), exist_ok=True)  # 全新克隆无 data/（网关未启动过），先建再连
-DB = sqlite3.connect(os.path.join(REPO, "data", "gateway.db"))
-DB.row_factory = sqlite3.Row
-# T23：生产 search_summary.caller_key 原值（用例内临时改写，结束时/deep_clean 必须原样还原）
-CK0 = (cfg.get("search_summary") or {}).get("caller_key") or ""
-# T25（v2.17.0）账号权限管理：桩用户文件（MG_ACCOUNTDB_STUB，不依赖真实 MySQL）+ 固定测试令牌
-STUB_PATH = os.path.join(REPO, "data", "t25_stub_users.json")
-T25_TOKEN = "mgq-t25-test-token"
+# v2.20.0 隔离：以下运行时全局在 main() 建立 TEST_HOME 后赋值（不在此处碰任何生产文件）
+cfg = {}                       # TEST_HOME config.json（生产配置的副本 + zz 夹具）
+ADMIN = {}                     # 管理端鉴权头（按副本 config 的 server.api_key）
+DB = None                      # TEST_HOME/data/gateway.db 连接（实例建表后连接）
+CK0 = ""                       # T23：副本 config 的 search_summary.caller_key 原值（用例内临时改写后还原）
+STUB_PATH = os.path.join(TEST_HOME, "data", "t25_stub_users.json")
+T25_TOKEN = "mgq-t25-test-token"   # T25 账号查询令牌（写入副本 config 的 account_db.query_token）
 _ADDED_ACCOUNT_DB = False
 
 RESULTS = []
@@ -382,85 +384,38 @@ def db_exec(sql, args=()):
     return cur
 
 
+def _cfg_read():
+    """读 TEST_HOME config.json 副本（v2.20.0 起用例内所有配置读写都不碰生产文件）。"""
+    return json.load(open(os.path.join(TEST_HOME, "config.json"), encoding="utf-8"))
+
+
+def _cfg_write(c):
+    json.dump(c, open(os.path.join(TEST_HOME, "config.json"), "w", encoding="utf-8"),
+              ensure_ascii=False, indent=2)
+
+
 def deep_clean():
-    c = json.load(open(os.path.join(REPO, "config.json"), encoding="utf-8"))
-    c["providers"] = [p for p in c.get("providers", []) if p["id"] not in ("zzmock", "zzark", "zzqf", "zzqf2", "zzmockr")]
-    c["models"] = [m for m in c.get("models", [])
-                   if not str(m.get("id", "")).startswith("zzbt/") and str(m.get("id", "")) != "zzmock/probe-noauto"]
-    c.get("pools", {}).pop("zzall", None)
-    c.get("pools", {}).pop("zzdef", None)  # v2.11.19 曾漏清该测试池残留至生产配置
-    for pn in ("zzreq", "zzonce", "zzsmart", "zznso", "zzgift", "zzrpm", "zzvalve", "zzvnl", "zzqfp", "zzqfp2",
-               "zzqfws2", "zzsump", "zzbad", "zzlocal", "zzswitch", "zzhr", "zzhrctl", "zzsw", "zzsw2",
-               "zzswsubl", "zzswsubn", "zzswnest", "zzswnestn", "zzcost", "zzpaid", "zzpaid2", "zzpaid3",
-               "zzresp", "zztool", "zzrespp", "zzaff", "zzaffsw", "zzaffemb", "zzgen"):
-        c.get("pools", {}).pop(pn, None)
-    # T31：affinity 插件状态还原为未配置（default_enabled=false → 停用；生产用户后续自行开启）
-    if isinstance(c.get("plugins"), dict):
-        c["plugins"].pop("affinity", None)
-    # T23：还原 search_summary 专门 Key 与抓取开关为生产原值（用例中途崩溃时兜底）
-    ss = c.get("search_summary")
-    if isinstance(ss, dict):
-        if CK0:
-            ss["caller_key"] = CK0
-        else:
-            ss.pop("caller_key", None)
-        if "max_fetch_urls" in ss:
-            ss["max_fetch_urls"] = 8
-    # T22：Headroom 总开关还原为缺省（节点不存在=关），并清理统计行
-    # （表由新代码实例的 init_db 创建；旧实例未建表时先补建，模式同 gift_state）
-    db_exec("""CREATE TABLE IF NOT EXISTS headroom_stats (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                ts REAL NOT NULL,
-                caller TEXT DEFAULT '',
-                pool TEXT DEFAULT '',
-                model TEXT DEFAULT '',
-                mode TEXT DEFAULT 'live',
-                tokens_before INTEGER DEFAULT 0,
-                tokens_after INTEGER DEFAULT 0,
-                tokens_saved INTEGER DEFAULT 0,
-                compression_ratio REAL DEFAULT 0,
-                transforms TEXT DEFAULT '',
-                latency_ms REAL DEFAULT 0,
-                error TEXT DEFAULT '')""")
-    c.pop("headroom", None)
-    db_exec("DELETE FROM headroom_stats WHERE model LIKE 'zzbt/%'")
-    # T25：account_db 节点为生产自带（v2.17.0 起常驻）；仅当用例补造过测试节点时还原移除
-    if _ADDED_ACCOUNT_DB:
-        c.pop("account_db", None)
-    json.dump(c, open(os.path.join(REPO, "config.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-    q = " OR ".join([f"model_name='{i}'" for i in TEST_IDS])
-    db_exec("""CREATE TABLE IF NOT EXISTS gift_state (
-                model_name TEXT PRIMARY KEY,
-                balance INTEGER DEFAULT 0,
-                last_grant_date TEXT DEFAULT '')""")
-    # v2.11.40 起 request_log 表退役（RPM/TPM 内存化），不再列入清理
-    # 全新环境库中业务表尚未由 init_db 创建（网关从未启动过）：只清理已存在的表，缺表即零数据无可清理
-    _tables = {r[0] for r in DB.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    for t in ["token_usage", "model_daily_stats", "call_metrics", "gift_state", "model_cache_stats"]:
-        if t in _tables:
-            db_exec(f"DELETE FROM {t} WHERE {q}")
-    if "decision_log" in _tables:
-        db_exec("DELETE FROM decision_log WHERE selected IN ({}) OR pool_name IN ('zzall','zzbad','zzlocal','zzswitch','zzsump','zzqfws2','zzsw','zzsw2','zzswsubl','zzswsubn','zzswnest','zzswnestn','zzpaid','zzpaid2','zzpaid3','zzresp','zztool','zzrespp','zzaff','zzaffsw','zzaffemb')".format(
-            ",".join(chr(39) + i + chr(39) for i in TEST_IDS)))
-    # T30（v2.16.0）：清理测试产生的 Responses 存档（response.model 命中 mock 测试模型名；生产行不受影响）
-    if "responses_store" in _tables:
-        db_exec("DELETE FROM responses_store WHERE response_json LIKE '%mock-echo-token%' OR response_json LIKE '%mock-toolcall%'")
-    if "one_time_state" in _tables:
-        db_exec("DELETE FROM one_time_state WHERE model_name='zzbt/echo-once'")
-    if "api_keys" in _tables:
-        db_exec("DELETE FROM api_keys WHERE name IN ('zzkey','zzkey2','zzkey3','zzkey4','zzkey5','zzkey6','zzkey7','zzkey8','zzkey9','zzkey10','zzkeyadm')")
-        # T25：测试 Key 的账号绑定随 Key 一起清（绑定表由网关 init_db 创建；旧实例先补建）
-        db_exec("""CREATE TABLE IF NOT EXISTS account_key_bindings (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    account_id TEXT NOT NULL,
-                    account_email TEXT DEFAULT '',
-                    key_id INTEGER NOT NULL,
-                    key_type TEXT NOT NULL,
-                    created_at REAL NOT NULL,
-                    UNIQUE (account_id, key_id, key_type))""")
-        db_exec("DELETE FROM account_key_bindings WHERE key_id NOT IN (SELECT id FROM api_keys)")
-        db_exec("DELETE FROM api_key_usage WHERE key_id NOT IN (SELECT id FROM api_keys)")
-        db_exec("DELETE FROM api_key_hourly_usage WHERE key_id NOT IN (SELECT id FROM api_keys)")
+    """v2.20.0 测试隔离版：整体删除 TEST_HOME（config/db/logs/backup 全在其中），
+    生产 config.json/gateway.db/backup 从此零接触——硬杀、异常、并发运行均无污染通道。
+    生产配置若仍有历史 zz 残留（隔离前旧套件留下），只打印醒目警告，不自动改动生产
+    （清理口径见 docs/zz池调查与处理方案.md 第 2 步）。"""
+    try:
+        if DB is not None:
+            DB.close()  # 释放隔离库句柄：Windows 下连接未关时 rmtree 删不掉 db 文件
+    except Exception:
+        pass
+    shutil.rmtree(TEST_HOME, ignore_errors=True)
+    try:
+        c = json.load(open(os.path.join(REPO, "config.json"), encoding="utf-8"))
+        leftovers = ([p.get("id") for p in c.get("providers", []) if str(p.get("id", "")).startswith("zz")]
+                     + [m.get("id") for m in c.get("models", [])
+                        if str(m.get("id", "")).startswith("zzbt/") or str(m.get("id", "")).startswith("zzmock/")]
+                     + [k for k in c.get("pools", {}) if k.startswith("zz")])
+        if leftovers:
+            print("⚠️⚠️⚠️ 生产 config.json 仍含历史 zz 残留（套件已隔离不再自动改生产，"
+                  "请按 docs/zz池调查与处理方案.md 第 2 步手工清理）:", leftovers, flush=True)
+    except Exception:
+        pass
 
 
 def chat(model, effort=None, stream=False, content="hi", max_tokens=2000, auth=None, timeout=60):
@@ -516,10 +471,21 @@ def sw_chat(pool, switch=None, via="query", stream=False, content="hi", auth=Non
 
 
 def main():
-    global _ADDED_ACCOUNT_DB
-    deep_clean()
-    # 注册 mock provider + 测试模型 + 池
-    c = json.load(open(os.path.join(REPO, "config.json"), encoding="utf-8"))
+    global _ADDED_ACCOUNT_DB, cfg, ADMIN, DB, CK0
+    # v2.20.0 运行时隔离：必须在任何 app.* 导入之前设置（paths.py 按导入时环境取 RUNTIME_HOME），
+    # 使测试进程自身的 app.* 直连调用（backup_config/探测缓存等）也全部落在 TEST_HOME
+    os.environ["MODEL_GATEWAY_HOME"] = TEST_HOME
+    deep_clean()  # 清掉上一轮隔离区（生产文件零接触）
+    os.makedirs(os.path.join(TEST_HOME, "data"), exist_ok=True)
+    os.makedirs(os.path.join(TEST_HOME, "logs"), exist_ok=True)
+    # 生产 config.json 复制为测试副本，zz 夹具全部注入副本——生产文件此后只读
+    shutil.copyfile(os.path.join(REPO, "config.json"), os.path.join(TEST_HOME, "config.json"))
+    cfg = json.load(open(os.path.join(TEST_HOME, "config.json"), encoding="utf-8"))
+    ADMIN = {"Authorization": "Bearer " + cfg["server"]["api_key"], "Content-Type": "application/json"}
+    CK0 = (cfg.get("search_summary") or {}).get("caller_key") or ""
+
+    # 注册 mock provider + 测试模型 + 池（全部写入 TEST_HOME 副本）
+    c = cfg
     c["providers"].append({"id": "zzmock", "name": "zzmock", "protocol": "openai",
                            "base_url": f"http://127.0.0.1:{MOCK_PORT}/v1", "api_key": "x"})
     # 余额返还制 v2.11.3+:显式 token_type="gift" 选择,不再做供应商名文字识别
@@ -578,11 +544,11 @@ def main():
                              "strategy": "sequential", "switch_enabled": True}
     c["pools"]["zzaffemb"] = {"model_ids": ["zzbt/echo-emb2", "zzbt/echo-emb", "zzbt/echo-token"],
                               "strategy": "sequential"}
-    # T25：账号查询令牌（生产 config 自带 account_db；缺失时补测试节点并在 deep_clean 还原）
+    # T25：账号查询令牌（生产 config 自带 account_db；缺失时补测试节点——只在副本上，_ADDED_ACCOUNT_DB 仅作标记）
     if "account_db" not in c:
         c["account_db"] = {"host": "", "user": "", "password": "", "database": "", "query_token": T25_TOKEN}
         _ADDED_ACCOUNT_DB = True
-    json.dump(c, open(os.path.join(REPO, "config.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    _cfg_write(c)
 
     # T25：桩账号库（active/pending/rejected 各一），网关进程经 MG_ACCOUNTDB_STUB 读取，不依赖真实 MySQL
     os.makedirs(os.path.dirname(STUB_PATH), exist_ok=True)
@@ -611,10 +577,10 @@ def main():
     except FileNotFoundError:
         pass                            # 清理工具缺失不阻塞套件：干净环境端口本就空闲
     time.sleep(1)
-    env = dict(os.environ, MODEL_GATEWAY_PORT="8651", MG_ACCOUNTDB_STUB=STUB_PATH)
-    os.makedirs(os.path.join(REPO, "logs"), exist_ok=True)  # 全新克隆无 logs/，子进程 stdout 落盘前先建
+    env = dict(os.environ, MODEL_GATEWAY_PORT="8651", MG_ACCOUNTDB_STUB=STUB_PATH,
+               MODEL_GATEWAY_HOME=TEST_HOME)  # v2.20.0：实例运行时整体重定向到隔离区
     proc = subprocess.Popen([sys.executable, "-m", "app.main"], cwd=REPO, env=env,
-                            stdout=open(os.path.join(REPO, "logs", "regression_8651.log"), "ab"),
+                            stdout=open(os.path.join(TEST_HOME, "logs", "regression_8651.log"), "ab"),
                             stderr=subprocess.STDOUT)
     try:
         up = False
@@ -628,6 +594,9 @@ def main():
                 pass
         if not up:
             raise RuntimeError("8651 实例未启动")
+        # 实例已建表（init_db）：此刻连接隔离库（v2.20.0 前是模块级连共享生产库）
+        DB = sqlite3.connect(os.path.join(TEST_HOME, "data", "gateway.db"))
+        DB.row_factory = sqlite3.Row
         httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
         time.sleep(0.5)
 
@@ -1143,7 +1112,7 @@ def main():
               (token_used("zzbt/echo-qf") - u18qf, token_used("zzbt/echo-qfws") - u18ws))
 
         # ===== T19 思考参数探测计量：探测请求消耗计入模型用量账本 =====
-        c = json.load(open(os.path.join(REPO, "config.json"), encoding="utf-8"))
+        c = json.load(open(os.path.join(TEST_HOME, "config.json"), encoding="utf-8"))
         if not any(p["id"] == "zzmock" for p in c["providers"]):
             c["providers"].append({"id": "zzmock", "name": "zzmock", "protocol": "openai",
                                    "base_url": f"http://127.0.0.1:{MOCK_PORT}/v1", "api_key": "x"})
@@ -1155,7 +1124,7 @@ def main():
             {"id": "zzbt/echo-probe-req", "name": "mock-echo-probe-req", "provider_id": "zzmock",
              "modality": "text", "is_free": True, "daily_token_limit": 1000000000, "billing_mode": "request"},
         ]
-        json.dump(c, open(os.path.join(REPO, "config.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+        json.dump(c, open(os.path.join(TEST_HOME, "config.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
         httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
         time.sleep(0.5)
 
@@ -1192,7 +1161,7 @@ def main():
 
         # 收尾：清理探测缓存中的 mock 条目（避免污染断点续跑缓存；zzbt 模型由 deep_clean 清理）
         try:
-            _cp = os.path.join(REPO, "data", "reasoning_probe_cache.json")  # v2.14.0 起缓存归 data/
+            _cp = os.path.join(TEST_HOME, "data", "reasoning_probe_cache.json")  # v2.14.0 起缓存归 data/
             _cache = json.load(open(_cp, encoding="utf-8"))
             for k in [k for k in _cache if "mock-echo-probe" in k]:
                 _cache.pop(k, None)
@@ -1203,7 +1172,7 @@ def main():
         # T19z（v2.15.3）新增模型不再自动探测思考档位：只允许人工触发（/admin/reasoning/probe）
         def _purge_probe_cache(name):
             try:
-                _cp2 = os.path.join(REPO, "data", "reasoning_probe_cache.json")
+                _cp2 = os.path.join(TEST_HOME, "data", "reasoning_probe_cache.json")
                 _c2 = json.load(open(_cp2, encoding="utf-8"))
                 for k in [k for k in _c2 if name in k]:
                     _c2.pop(k, None)
@@ -1220,13 +1189,13 @@ def main():
               r.status_code == 200 and "probe" not in r.json(), r.text[:160])
         rd = httpx.get(f"{BASE}/admin/reasoning", headers=ADMIN, timeout=15).json()
         rec = (rd.get("models") or {}).get("zzmock/probe-noauto") or {}
-        _cache_keys_now = [k for k in json.load(open(os.path.join(REPO, "data", "reasoning_probe_cache.json"), encoding="utf-8")) if "probe-noauto" in k]
+        _cache_keys_now = [k for k in json.load(open(os.path.join(TEST_HOME, "data", "reasoning_probe_cache.json"), encoding="utf-8")) if "probe-noauto" in k]
         check("T19z1 新增后即刻未探测", rd.get("summary") is not None and rec.get("probed") is False,
               (rec.get("probed"), _purge_resid, _cache_keys_now))
         time.sleep(3)  # 旧实现后台线程早已发探测请求；新实现应零请求、缓存恒空
         rd = httpx.get(f"{BASE}/admin/reasoning", headers=ADMIN, timeout=15).json()
         rec = (rd.get("models") or {}).get("zzmock/probe-noauto") or {}
-        cfg_chk = json.load(open(os.path.join(REPO, "config.json"), encoding="utf-8"))
+        cfg_chk = json.load(open(os.path.join(TEST_HOME, "config.json"), encoding="utf-8"))
         m_noauto = next((m for m in cfg_chk["models"] if m.get("id") == "zzbt/probe-noauto"), {})
         check("T19z2 等待后仍零自动探测(无请求/无缓存/未写映射)",
               _probe_hits("mock-probe-noauto") == 0 and rec.get("probed") is False
@@ -1240,7 +1209,7 @@ def main():
               (r.status_code, n))
         for _ in range(5):  # 探测线程最后一批写可能晚于上游请求收尾：重试清到键消失
             _purge_probe_cache("mock-probe-noauto")
-            _c3 = json.load(open(os.path.join(REPO, "data", "reasoning_probe_cache.json"), encoding="utf-8"))
+            _c3 = json.load(open(os.path.join(TEST_HOME, "data", "reasoning_probe_cache.json"), encoding="utf-8"))
             if not any("mock-probe-noauto" in k for k in _c3):
                 break
             time.sleep(1)
@@ -1306,12 +1275,12 @@ def main():
                 {"role": "user", "content": "总结一下"}]}
 
         def _set_hr(h):
-            c = json.load(open(os.path.join(REPO, "config.json"), encoding="utf-8"))
+            c = json.load(open(os.path.join(TEST_HOME, "config.json"), encoding="utf-8"))
             if h is None:
                 c.pop("headroom", None)
             else:
                 c["headroom"] = h
-            json.dump(c, open(os.path.join(REPO, "config.json"), "w", encoding="utf-8"),
+            json.dump(c, open(os.path.join(TEST_HOME, "config.json"), "w", encoding="utf-8"),
                       ensure_ascii=False, indent=2)
             httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
 
@@ -1414,7 +1383,7 @@ def main():
 
         def _set_ck(secret):
             """临时改写 caller_key（None=还原生产原值 CK0）；max_fetch_urls=0 避免用例真抓 example.com。"""
-            c = json.load(open(os.path.join(REPO, "config.json"), encoding="utf-8"))
+            c = json.load(open(os.path.join(TEST_HOME, "config.json"), encoding="utf-8"))
             ss = c.setdefault("search_summary", {})
             target = secret or CK0
             if target:
@@ -1422,7 +1391,7 @@ def main():
             else:
                 ss.pop("caller_key", None)
             ss["max_fetch_urls"] = 0 if secret else 8
-            json.dump(c, open(os.path.join(REPO, "config.json"), "w", encoding="utf-8"),
+            json.dump(c, open(os.path.join(TEST_HOME, "config.json"), "w", encoding="utf-8"),
                       ensure_ascii=False, indent=2)
             httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
 
@@ -2000,11 +1969,11 @@ def main():
 
         # T31d 亲和目标停用（valve_pct=0）→ 记 affinity_unavailable 落回正常次序；恢复后自动回粘
         def _cfg31(mutate):
-            _c = json.load(open(os.path.join(REPO, "config.json"), encoding="utf-8"))
+            _c = json.load(open(os.path.join(TEST_HOME, "config.json"), encoding="utf-8"))
             for _m in _c["models"]:
                 if _m.get("id") == _exp:
                     mutate(_m)
-            json.dump(_c, open(os.path.join(REPO, "config.json"), "w", encoding="utf-8"),
+            json.dump(_c, open(os.path.join(TEST_HOME, "config.json"), "w", encoding="utf-8"),
                       ensure_ascii=False, indent=2)
             httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
             time.sleep(0.3)
@@ -2206,7 +2175,7 @@ def main():
               and all(k in pa for k in ("tab-accounts", "loadAccounts", "overlay-acctbind", "acct-sort", "sortAccounts")), None)
 
         # ===== T32（v2.17.0）config 版本链：save_config 落盘前自动快照旧版到 backup/config_history/ =====
-        hist_dir = os.path.join(REPO, "backup", "config_history")
+        hist_dir = os.path.join(TEST_HOME, "backup", "config_history")
         snaps = sorted(f for f in os.listdir(hist_dir) if f.startswith("config_") and f.endswith(".json")) \
             if os.path.isdir(hist_dir) else []
         check("T32a save_config自动快照生成", len(snaps) >= 1, len(snaps))
@@ -2345,7 +2314,7 @@ def main():
 
         # 收尾：清探测缓存里的 mock-gen-target 条目（避免污染断点续跑缓存；模型删除放到 T37 末尾——T37 兄弟提示还要用它）
         try:
-            _cp = os.path.join(REPO, "data", "reasoning_probe_cache.json")
+            _cp = os.path.join(TEST_HOME, "data", "reasoning_probe_cache.json")
             _cache = json.load(open(_cp, encoding="utf-8"))
             for k in [k for k in _cache if "mock-gen-target" in k]:
                 _cache.pop(k, None)
@@ -2355,7 +2324,7 @@ def main():
 
         # ===== T34（v2.19.0）定时备份：9-20 点每小时时间戳多文件 + 30 天自动清理（docs/备份调整方案.md） =====
         from app.core import scheduler as _sched
-        _bak_dir = pathlib.Path(REPO, "backup", "config")
+        _bak_dir = pathlib.Path(TEST_HOME, "backup", "config")
         _bak_path = _bak_dir / "config.json.bak"
         _bak_prev = _bak_path.read_bytes() if _bak_path.exists() else None
         _before = {p.name for p in _bak_dir.glob("config_*.json")}
@@ -2443,8 +2412,49 @@ def main():
               and "reasoning_auto" not in (r.json().get("model") or {}), r.text[:150])
         httpx.delete(f"{BASE}/admin/models/zzmock/auto-emb", headers=ADMIN, timeout=15)
 
+        # T36d/e（v2.20.0）保存自愈链：勾选+有映射 → 先实测校验；失败自动探测，无结论保留旧映射
+        _et = "zzbt/echo-token"
+        _et_map0 = next((m.get("reasoning_map") for m in
+                         httpx.get(f"{BASE}/admin/models", headers=ADMIN, timeout=15).json()["models"]
+                         if m["id"] == _et), None)
+        mock_mode["reasoning_gen"] = "ok"  # 校验"开启"片段返回思考内容 → 现有映射校验应通过
+        r = httpx.put(f"{BASE}/admin/models/zzbt/echo-token", headers=ADMIN, timeout=15,
+                      json={"reasoning_auto": True})
+        check("T36d0 有映射勾选保存受理", r.status_code == 200
+              and r.json().get("auto_probe_started") is True, r.text[:150])
+        _ev = {}
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            _ev = httpx.get(f"{BASE}/admin/reasoning", headers=ADMIN, timeout=15).json()["models"].get(_et, {})
+            if _ev.get("map_verify") is not None and not _ev.get("probe_running"):
+                break
+            time.sleep(1)
+        check("T36d 有映射校验通过(map_verify ok + 映射不变)",
+              (_ev.get("map_verify") or {}).get("ok") is True and _ev.get("current_map") == _et_map0,
+              _ev.get("map_verify"))
+        mock_mode["reasoning_gen"] = None
+        # 校验失败场景：mock 不返回思考 → 校验不过 → 强制探测也无结论 → 保留旧映射 + 失败态
+        r = httpx.put(f"{BASE}/admin/models/zzbt/echo-token", headers=ADMIN, timeout=15,
+                      json={"reasoning_auto": True})
+        check("T36e0 校验失败场景受理", r.status_code == 200
+              and r.json().get("auto_probe_started") is True, r.text[:150])
+        _ev2 = {}
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            _ev2 = httpx.get(f"{BASE}/admin/reasoning", headers=ADMIN, timeout=15).json()["models"].get(_et, {})
+            _mv = _ev2.get("map_verify") or {}
+            if _mv and not _mv.get("ok", True) and "探测未得到可用映射" in "".join(_mv.get("errors") or []):
+                break
+            time.sleep(2)
+        _etm = next((m.get("reasoning_map") for m in
+                     httpx.get(f"{BASE}/admin/models", headers=ADMIN, timeout=15).json()["models"]
+                     if m["id"] == _et), None)
+        check("T36e 校验失败+探测无结论→保留旧映射+失败态",
+              (_ev2.get("map_verify") or {}).get("ok") is False and _etm == _et_map0,
+              (_ev2.get("map_verify"), bool(_etm)))
+
         # ===== T37（v2.19.0）兄弟提示 + 内置模板 =====
-        _cp = os.path.join(REPO, "data", "reasoning_probe_cache.json")
+        _cp = os.path.join(TEST_HOME, "data", "reasoning_probe_cache.json")
         _cache = json.load(open(_cp, encoding="utf-8"))
         _sib_key = "openai|http://127.0.0.1:8125/v1|mock-sibling-model"
         _cache[_sib_key] = {"ts": "2026-10-08 12:00:00", "protocol": "openai", "name": "mock-sibling-model",
@@ -2472,12 +2482,10 @@ def main():
               and "budget_tokens" in _utext, _utext[-200:] if _utext else None)
         mock_mode["reasoning_gen"] = None
         r = httpx.get(f"{BASE}/admin/reasoning", headers=ADMIN, timeout=15)
-        _tpl = r.json().get("templates") or []
-        check("T37b 内置模板下发(≥6套且含Anthropic阶梯)", len(_tpl) >= 6
-              and any(t.get("id") == "anthropic_budget" for t in _tpl), [t.get("id") for t in _tpl])
-        check("T37c 面板元素在位(勾选/模板下拉/探测徽章)",
-              all(s in _hf for s in ("f-reasoning-auto", "reasoning-tpl-sel", "applyReasoningTemplate",
-                                     "probe_failed", "probe_running")), None)
+        check("T37b 模板已移除(GET 不再下发 templates)", "templates" not in r.json(), None)
+        check("T37c 面板元素在位(勾选/自愈徽章/无模板下拉)",
+              all(s in _hf for s in ("f-reasoning-auto", "map_verify", "probe_failed", "probe_running"))
+              and "reasoning-tpl-sel" not in _hf and "applyReasoningTemplate" not in _hf, None)
         # 收尾：清本批全部探测缓存条目 + 删除生成目标模型（zzbt 其余模型由 deep_clean 清理）
         try:
             _cache = json.load(open(_cp, encoding="utf-8"))
@@ -2492,12 +2500,12 @@ def main():
 
     finally:
         try:
-            deep_clean()
+            proc.terminate()
+            proc.wait(timeout=10)  # v2.20.0：先停实例再删隔离区（Windows 文件锁）
         except Exception:
             pass
         try:
-            proc.terminate()
-            proc.wait(timeout=10)
+            deep_clean()
         except Exception:
             pass
         srv.shutdown()

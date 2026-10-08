@@ -1162,7 +1162,7 @@ select { max-width: 100%; }
         <label class="opt" style="position:relative;padding-right:36px"><input type="checkbox" name="cost_enabled" id="f-cost-enabled"><span><b>缓存 Token 计费统计</b>记录该模型调用的缓存命中 / 未命中 / 输出 token，用量统计卡片出现「预估费用」入口，可自定义三者价格与高峰期时段</span><button type="button" class="cost-gear" title="直接打开设置与计费界面：配置单价与高峰期分段计价" onclick="openCostSettings(event)">⚙</button></label>
       </div>
       <div id="smart-live" class="hidden" style="font-size:12px;color:var(--muted);margin-bottom:13px;line-height:1.6"></div>
-      <div class="fg" id="reasoning-map-fg"><label>思考映射 reasoning_map（JSON，可选）：统一档位 off/minimal/low/medium/high/max → 透传上游的请求体片段；留空 = 不注入（embedding/rerank 模型不适用）</label><textarea name="reasoning_map" rows="5" placeholder='{"off": {"thinking": {"type": "disabled"}}, "medium": {"thinking": {"type": "enabled"}}, "max": {"thinking": {"type": "enabled"}}}'></textarea><label class="opt" style="margin-top:8px"><input type="checkbox" name="reasoning_auto" id="f-reasoning-auto"><span><b>支持思考映射 · 保存后自动探测</b>首次保存后台实测一次该上游的思考参数写法（少量小额请求，已有实测结论则跳过）；探测失败不影响使用，可再用「🤖 文档生成」</span></label><div id="reasoning-probe-strip" style="margin-top:6px"></div></div>
+      <div class="fg" id="reasoning-map-fg"><label>思考映射 reasoning_map（JSON，可选）：统一档位 off/minimal/low/medium/high/max → 透传上游的请求体片段；留空 = 不注入（embedding/rerank 模型不适用）</label><textarea name="reasoning_map" rows="5" placeholder='{"off": {"thinking": {"type": "disabled"}}, "medium": {"thinking": {"type": "enabled"}}, "max": {"thinking": {"type": "enabled"}}}'></textarea><label class="opt" style="margin-top:8px"><input type="checkbox" name="reasoning_auto" id="f-reasoning-auto"><span><b>支持思考映射 · 保存时自动保障可用</b>有映射先实测校验（失败自动探测换用），无映射后台探测；上游拒绝/无梯度时保留现状并提示，可再用「🤖 文档生成」。不勾选则保存不做任何思考相关动作</span></label><div id="reasoning-probe-strip" style="margin-top:6px"></div></div>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="m-test-btn" onclick="testConnectivity()">🔌 测试连接</button>
         <button type="button" class="btn btn-ghost" onclick="closeModal('overlay-model')">取消</button>
@@ -1670,14 +1670,17 @@ function modelRowHTML(m, i, animate = true) {
   </div>`;
 }
 
-/* v2.19.0 思考映射多态徽章：⏳ 生成中/探测中 → 🧠 思考映射（已生效）→ ⚠️ 思考映射失败 / 🔴 探测失败（tooltip 带原因） */
+/* v2.20.0 思考映射多态徽章：⏳ 生成中/探测中 → ⚠️ 校验失败 → 🧠 思考映射 → ⚠️ 思考映射失败 / 🔴 探测失败（tooltip 带原因） */
 function reasonBadge(m) {
   const rec = reasoningInfo && reasoningInfo.models ? reasoningInfo.models[m.id] : null;
   const clk = " onclick=\"editModel('" + esc(m.id).replace(/'/g, "\\'") + "')\"";
   if (rec && rec.gen_status === 'running')
     return '<span class="badge" style="background:rgba(255,149,0,.14);color:#c77800" title="正在根据接入文档生成思考映射（后台执行，与文档生成窗口是否关闭无关）">⏳ 生成中</span>';
   if (rec && rec.probe_running)
-    return '<span class="badge" style="background:rgba(255,149,0,.14);color:#c77800" title="保存后自动探测思考参数进行中（后台执行，少量小额请求）">⏳ 探测中</span>';
+    return '<span class="badge" style="background:rgba(255,149,0,.14);color:#c77800" title="保存自愈进行中：实测校验现有映射，失败自动探测换用">⏳ 探测中</span>';
+  if (rec && rec.map_verify && !rec.map_verify.ok)
+    return '<span class="badge" style="background:rgba(192,57,43,.12);color:#c0392b;cursor:pointer" title="'
+      + esc((rec.map_verify.errors || []).join('；') || '实测校验未通过') + '（已保留原映射；点击打开编辑，可重新探测或「🤖 文档生成」提供文档）"' + clk + '>⚠️ 校验失败</span>';
   if (m.reasoning_map && Object.keys(m.reasoning_map).length)
     return '<span class="badge b-5h" style="cursor:pointer"' + clk + '>思考映射</span>';
   if (rec && rec.gen_status === 'failed')
@@ -2225,7 +2228,6 @@ async function renderReasoningStrip(modelId, opts = {}) {
       + '<button type="button" class="btn btn-ghost btn-sm" id="reasoning-fill-btn" onclick="fillReasoningSuggestion()">📥 填入建议</button>'
       + '<button type="button" class="btn btn-ghost btn-sm" id="reasoning-probe-btn" onclick="reprobeReasoning()">🔄 重新探测</button>'
       + '<button type="button" class="btn btn-ghost btn-sm" onclick="openReasonGen()" title="粘贴官方接入文档，后台调一次 LLM 生成六档映射，实测校验通过自动保存生效">🤖 文档生成</button>'
-      + '<select id="reasoning-tpl-sel" class="btn btn-ghost btn-sm" style="max-width:240px;padding:4px 6px" onchange="applyReasoningTemplate(this)"><option value="">📋 模板…</option></select>'
       + '<button type="button" class="btn btn-ghost btn-sm" onclick="renderReasoningStrip(editingId, {force:true})" title="重新拉取探测结论（纯本地缓存，不发上游请求）">⟳</button>'
       + '<span id="reasoning-probe-status" class="hint"></span></div>';
     strip.dataset.built = '1';
@@ -2238,15 +2240,6 @@ async function renderReasoningStrip(modelId, opts = {}) {
   if (!txt) return;
   const statusEl = document.getElementById('reasoning-probe-status');
   if (statusEl) statusEl.textContent = '';  // 清掉上一次弹窗残留的状态文案
-  // 模板下拉：一次性填充（内置模板随 /admin/reasoning 下发，单数据源）
-  const tplSel = document.getElementById('reasoning-tpl-sel');
-  if (tplSel && tplSel.options.length <= 1 && info && Array.isArray(info.templates)) {
-    info.templates.forEach(t => {
-      const o = document.createElement('option');
-      o.value = t.id; o.textContent = '📋 ' + t.label;
-      tplSel.appendChild(o);
-    });
-  }
   const rec = info ? info.models[modelId] : undefined;
   if (!info) txt.textContent = '🧠 探测结论加载失败';
   else if (rec && rec.gen_status === 'running')
@@ -2255,7 +2248,10 @@ async function renderReasoningStrip(modelId, opts = {}) {
     txt.innerHTML = '⚠️ <span style="color:#c0392b">' + esc(rec.gen_fail_reason || '思考映射失败') + '</span>'
       + '（点「🤖 文档生成」重新提供文档，或「🔄 重新探测」实测；模型调用不受影响，仅无思考控制）';
   else if (rec && rec.probe_running)
-    txt.innerHTML = '⏳ 保存后自动探测进行中（后台实测该上游的思考参数写法，少量小额请求）…';
+    txt.innerHTML = '⏳ 保存自愈进行中（' + (rec.current_map && Object.keys(rec.current_map).length ? '实测校验现有映射 → 失败自动探测换用' : '实测该上游的思考参数写法') + '；后台执行，少量小额请求）…';
+  else if (rec && rec.map_verify && !rec.map_verify.ok)
+    txt.innerHTML = '⚠️ <span style="color:#c0392b">保存自愈：现有映射实测校验未通过</span>（' + esc((rec.map_verify.errors || []).join('；').slice(0, 160)) + '）'
+      + '——已保留原映射，可「🔄 重新探测」或「🤖 文档生成」提供文档换用可用映射';
   else if (rec && rec.probe_failed)
     txt.innerHTML = '🔴 探测失败：<span style="color:#c0392b">' + esc(rec.probe_fail_detail || '不可用') + '</span>'
       + '（可「🔄 重新探测」重试，或「🤖 文档生成」按官方文档生成；模型调用不受影响）';
@@ -2264,6 +2260,7 @@ async function renderReasoningStrip(modelId, opts = {}) {
     txt.innerHTML = '🧠 探测结论：<span style="color:#c0392b">' + esc(rec.default_thinking) + '</span>（可点「🔄 重新探测」重试）';
   else {
     const bits = [(rec.suggested_source === 'llm-doc' ? '🤖 文档生成于 ' : '🧠 探测于 ') + esc((rec.probe_time || '').slice(0, 10) || '?')];
+    if (rec.map_verify && rec.map_verify.ok) bits.push('✅ 保存自愈校验通过 ' + esc((rec.map_verify.ts || '').slice(5, 16)));
     bits.push(rec.param_family ? '参数族 <b>' + esc(rec.param_family) + '</b>' : '不支持思考控制');
     bits.push('默认思考' + esc(rec.default_thinking || '?'));
     bits.push(rec.levels_effective ? '六档梯度有效' : '仅开/关两档');
@@ -2297,23 +2294,6 @@ function fillReasoningSuggestion() {
   reasoningTouched = true;
   const status = document.getElementById('reasoning-probe-status');
   if (status) status.textContent = '已填入探测建议，可继续修改后保存';
-}
-/* v2.19.0 内置模板一键填入（单数据源 /admin/reasoning templates；填后可手改再保存） */
-function applyReasoningTemplate(sel) {
-  const tid = sel.value;
-  sel.value = '';
-  if (!tid) return;
-  const t = ((reasoningInfo || {}).templates || []).find(x => x.id === tid);
-  if (!t) { toast('模板不存在', true); return; }
-  const f = document.getElementById('mform');
-  if (!f || !f.reasoning_map) return;
-  const cur = f.reasoning_map.value.trim();
-  const sug = JSON.stringify(t.map, null, 2);
-  if (cur && cur !== sug && !confirm('将覆盖当前已填的思考映射，继续？')) return;
-  f.reasoning_map.value = sug;
-  reasoningTouched = true;
-  const status = document.getElementById('reasoning-probe-status');
-  if (status) status.textContent = '已填入模板「' + t.label + '」，可继续修改后保存';
 }
 async function reprobeReasoning() {
   if (!editingId) return;

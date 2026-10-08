@@ -90,7 +90,7 @@ data/ 运行时数据（gateway.db、探测缓存、dev pid），与代码隔离
 
 | 🧠 统一思考控制 | 🧪 计费回归安全网 | 📐 智能估算超时 |
 |:---|:---|:---|
-| `reasoning_effort` 六档 → 按模型 `reasoning_map` 换算上游思考参数（🤖 文档生成=LLM 解析+实测校验双闸门、🔄 实测探测、📋 内置模板三通道，勾选「支持思考映射」保存后自动探测；保留键硬校验防幻觉）；思考内容统一回传 `reasoning_content` / `thinking` | 295 断言计费回归套件（`test_billing_regression.py`）：流式/非流式/一次性/RPM 触顶/安全阀/并发入账零丢失，任何改动先跑套件再上线 | `smart_estimate` 模型按 token 量动态计算超时（吞吐 EMA 校准），样本不足自动回退固定值 |
+| `reasoning_effort` 六档 → 按模型 `reasoning_map` 换算上游思考参数（🤖 文档生成=LLM 解析+实测校验双闸门、🔄 实测探测双通道；勾选「支持思考映射」保存时自愈链：校验现有映射→失败自动探测换用→无结论提示提供文档）；思考内容统一回传 `reasoning_content` / `thinking` | 299 断言计费回归套件（`test_billing_regression.py`，v2.20.0 起 **MODEL_GATEWAY_HOME 运行时隔离**，与生产 config/db/backup 零接触）：流式/非流式/一次性/RPM 触顶/安全阀/并发入账零丢失，任何改动先跑套件再上线 | `smart_estimate` 模型按 token 量动态计算超时（吞吐 EMA 校准），样本不足自动回退固定值 |
 
 | 📡 Embedding / Rerank | 🔑 用户密钥管理 | 📄 JSON 输出路由 |
 |:---|:---|:---|
@@ -171,7 +171,7 @@ python -m app.main
 >
 > 💡 **Ubuntu / Linux**：`python3 -m venv venv && source venv/bin/activate && pip install -r requirements.txt && python3 -m app.main`，或直接 `./start_gateway.sh`（自动选 venv/系统解释器；停止 `./stop_gateway.sh`）。代码本身跨平台：运行时目录（data/ logs/ backup/）首次启动自动创建，路径处理与日志滚动均适配 POSIX 文件系统。回归套件同样可在 Linux 运行：`python tests/test_billing_regression.py`。
 >
-> 🧪 **改动计费相关代码后**：`python tests/test_billing_regression.py` 运行 295 断言计费回归套件（自动在 8651 起隔离实例 + mock 上游，不触碰生产端口），全绿再上线。
+> 🧪 **改动计费相关代码后**：`python tests/test_billing_regression.py` 运行 299 断言计费回归套件（自动在 8651 起隔离实例 + mock 上游，v2.20.0 起经 MODEL_GATEWAY_HOME 重定向到 data/test_home 运行时隔离区——生产 config.json/gateway.db/backup 全程零接触），全绿再上线。
 
 ---
 
@@ -221,7 +221,7 @@ hellonew/
 │   ├── index.html                # 传统管理后台（/admin）
 │   └── hfadmin.html              # 科技感管理面板（/hfadmin）
 ├── tests/
-│   └── test_billing_regression.py # 计费回归套件（295 断言，隔离实例 + mock 上游）
+│   └── test_billing_regression.py # 计费回归套件（299 断言，MODEL_GATEWAY_HOME 运行时隔离）
 ├── start_gateway.cmd             # Windows 启动入口（自动选解释器，幂等）
 ├── stop_gateway.cmd              # 停止入口（身份核验，只停本仓库网关）
 ├── start_gateway.sh              # Linux/macOS 启动入口（语义同 .cmd：选解释器 + 已运行自检）
@@ -645,6 +645,8 @@ SQLite（`gateway.db`）持久化以下表：
 ## 📜 版本
 
 ### 最新
+
+**`v2.20.0`** — **回归运行时隔离（zz 根治）+ 勾选保存自愈链 + 移除内置模板**：①**测试配置隔离**（docs/zz池调查与处理方案.md 落地）：`paths.py` 新增 `RUNTIME_HOME`（环境变量 `MODEL_GATEWAY_HOME`，生产缺省=仓库根逐常量等价零影响），config/data/logs/backup/docs 全部改从 RUNTIME_HOME 派生（STATIC/PLUGINS 保持代码侧锚定）；回归套件运行时整体重定向到 `data/test_home` 隔离区——生产 config.json 复制为副本注入 zz 夹具、隔离库每轮全新、桩文件/回归日志全部内移、deep_clean 重写为「删 TEST_HOME + 生产 zz 残留只告警不改动」，测试进程自身也设 MODEL_GATEWAY_HOME（app.* 直连调用同样隔离）；probe 报告路径随 RUNTIME_HOME。**根治全部污染通道**：生产实例内存回吸（v2.11.19 zzdef 事故链）、deep_clean 静默失败、进程硬杀、名单缺口、备份快照污染从此不可能。②**勾选保存自愈链**（勾选「支持思考映射 · 保存时自动保障可用」）：未勾选→什么都不做（改其它参数零打扰）；勾选+有映射→`verify_mapping` 实测校验现有映射（通过即结束，结论条 ✅）；失败→强制重测探测→**拿到结论自动写入该模型并热重载**（试到哪个可以就保留哪个）；探测也无结论→**保留旧映射**+徽章「⚠️ 校验失败」提示提供文档（→🤖 文档生成，其失败自带换文档提示，链路闭环）；`GET /admin/reasoning` 新增 `map_verify`，徽章六态（新增 ⚠️ 校验失败）。③**移除内置映射模板**（撤v2.19.0⑤）：参数族靠探测去试而非人工预选，删除 REASONING_TEMPLATES/面板「📋 模板」下拉/`templates` 下发（max_tokens 抬高说明保留于 docs/思考参数接入说明.md）。④回归 295→299 断言全绿 ×2（T36 自愈四项：有映射校验通过+映射不变/校验失败+探测无结论保留旧映射失败态；T37 改断言：模板不再下发）。⑤zz 方案第 0/2 步：存量 v2.19.0 已单独提交（88751b0）；生产库 zz 统计行/config_history 241 份脏快照/t25 桩文件按"删前备份"口径清理。生效说明：paths/端点/自愈链需**重启网关**；面板刷新即见。
 
 **`v2.19.0`** — **生成实测校验双闸门 + 保存自动探测 + 内置模板 + 兄弟提示 + 定时备份改造**：①**文档生成升级为双闸门流水线**（v2.18.0 的"解析通过即生效"升级）：LLM 解析（坏 JSON 自动修复一轮）→ **用解析出的映射实测校验**——逐去重片段真实打上游（必须 200）、off 档须真实压掉思考、档位片段互不相同时须有实测梯度（口径与探测器一致，消耗按模型计费口径入账）——**全部通过才算成功**写入 config 热重载（notes 记各档实测思考字数）；任一失败 → 「⚠️ 思考映射失败：实测校验未通过（原因），请提供更完整的文档或改用重新探测」，config 不动，模型照常调用。②**同源兄弟提示**：生成前查探测缓存同 base_url 其它模型的实测参数族注入提示词（文档含糊时按实测族补全细节，冲突以文档为准）——修复"兄弟型号已实测出 budget 阶梯、生成结果却是纯开关"的遗漏。③**勾选「支持思考映射 · 保存后自动探测」**（模型表单 `reasoning_auto`）：勾选的模型保存后后台实测一次（该上游组合无缓存记录才发请求，已有结论自动跳过）；探测失败落缓存结论，列表徽章「🔴 探测失败」（tooltip 带原因），不影响使用——用户再走「🤖 文档生成」兜底闭环；不勾选零自动请求（v2.15.3 的 T19z 行为保持）。④**徽章体系扩为五态**：⏳ 生成中 / ⏳ 探测中 / 🧠 思考映射（已生效）/ ⚠️ 思考映射失败 / 🔴 探测失败；`GET /admin/reasoning` 补 `probe_running`/`probe_failed`/`probe_fail_detail`。⑤**内置映射模板**：`reasoning.py` 增 `REASONING_TEMPLATES` 6 套（OpenAI 扁平/嵌套、thinking{type} 开关、enable_thinking、Anthropic budget 阶梯、vLLM Qwen），随 `GET /admin/reasoning` 下发，面板「📋 模板」下拉一键填入（非空先确认）；**max_tokens 抬高行为保留并文档化**（仅 `客户端 max_tokens ≤ budget` 时抬到 `budget+1024`，anthropic 协议硬性要求，不会缩小客户端值）。⑥**定时备份改造**（docs/备份调整方案.md 落地）：`backup_config` 从每天 14:00 覆盖写单文件改为 **9-20 点每小时时间戳多文件**（`backup/config/config_<时间戳>.json`）+ 刷新 `config.json.bak` 最新指针 + **30 天自动清理**（只匹配 `config_*.json` 不动工具类备份），任务 id `daily_config_backup`→`config_backup`，重启网关后生效。⑦回归 278→295 断言全绿（T34 备份五项/T35 校验闸门四项/T36 自动探测五项/T37 兄弟提示+模板三项 + T33 断言口径随双闸门更新）。生效说明：调度器/端点/生成器需**重启网关**；面板刷新即见。
 
