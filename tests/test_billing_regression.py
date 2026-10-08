@@ -234,6 +234,10 @@ DB = sqlite3.connect(os.path.join(REPO, "data", "gateway.db"))
 DB.row_factory = sqlite3.Row
 # T23：生产 search_summary.caller_key 原值（用例内临时改写，结束时/deep_clean 必须原样还原）
 CK0 = (cfg.get("search_summary") or {}).get("caller_key") or ""
+# T25（v2.17.0）账号权限管理：桩用户文件（MG_ACCOUNTDB_STUB，不依赖真实 MySQL）+ 固定测试令牌
+STUB_PATH = os.path.join(REPO, "data", "t25_stub_users.json")
+T25_TOKEN = "mgq-t25-test-token"
+_ADDED_ACCOUNT_DB = False
 
 RESULTS = []
 
@@ -374,6 +378,9 @@ def deep_clean():
                 error TEXT DEFAULT '')""")
     c.pop("headroom", None)
     db_exec("DELETE FROM headroom_stats WHERE model LIKE 'zzbt/%'")
+    # T25：account_db 节点为生产自带（v2.17.0 起常驻）；仅当用例补造过测试节点时还原移除
+    if _ADDED_ACCOUNT_DB:
+        c.pop("account_db", None)
     json.dump(c, open(os.path.join(REPO, "config.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     q = " OR ".join([f"model_name='{i}'" for i in TEST_IDS])
     db_exec("""CREATE TABLE IF NOT EXISTS gift_state (
@@ -395,7 +402,17 @@ def deep_clean():
     if "one_time_state" in _tables:
         db_exec("DELETE FROM one_time_state WHERE model_name='zzbt/echo-once'")
     if "api_keys" in _tables:
-        db_exec("DELETE FROM api_keys WHERE name IN ('zzkey','zzkey2','zzkey3','zzkey4')")
+        db_exec("DELETE FROM api_keys WHERE name IN ('zzkey','zzkey2','zzkey3','zzkey4','zzkey5','zzkey6','zzkey7','zzkey8','zzkey9','zzkey10','zzkeyadm')")
+        # T25：测试 Key 的账号绑定随 Key 一起清（绑定表由网关 init_db 创建；旧实例先补建）
+        db_exec("""CREATE TABLE IF NOT EXISTS account_key_bindings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    account_id TEXT NOT NULL,
+                    account_email TEXT DEFAULT '',
+                    key_id INTEGER NOT NULL,
+                    key_type TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    UNIQUE (account_id, key_id, key_type))""")
+        db_exec("DELETE FROM account_key_bindings WHERE key_id NOT IN (SELECT id FROM api_keys)")
         db_exec("DELETE FROM api_key_usage WHERE key_id NOT IN (SELECT id FROM api_keys)")
         db_exec("DELETE FROM api_key_hourly_usage WHERE key_id NOT IN (SELECT id FROM api_keys)")
 
@@ -453,6 +470,7 @@ def sw_chat(pool, switch=None, via="query", stream=False, content="hi", auth=Non
 
 
 def main():
+    global _ADDED_ACCOUNT_DB
     deep_clean()
     # 注册 mock provider + 测试模型 + 池
     c = json.load(open(os.path.join(REPO, "config.json"), encoding="utf-8"))
@@ -512,7 +530,22 @@ def main():
                              "strategy": "sequential", "switch_enabled": True}
     c["pools"]["zzaffemb"] = {"model_ids": ["zzbt/echo-emb2", "zzbt/echo-emb", "zzbt/echo-token"],
                               "strategy": "sequential"}
+    # T25：账号查询令牌（生产 config 自带 account_db；缺失时补测试节点并在 deep_clean 还原）
+    if "account_db" not in c:
+        c["account_db"] = {"host": "", "user": "", "password": "", "database": "", "query_token": T25_TOKEN}
+        _ADDED_ACCOUNT_DB = True
     json.dump(c, open(os.path.join(REPO, "config.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+
+    # T25：桩账号库（active/pending/rejected 各一），网关进程经 MG_ACCOUNTDB_STUB 读取，不依赖真实 MySQL
+    os.makedirs(os.path.dirname(STUB_PATH), exist_ok=True)
+    json.dump([
+        {"id": 990001, "email": "zzacct1@example.com", "username": "zzuser1", "role": "user",
+         "status": "active", "sectors": "高光打点,抖音检索", "last_login_at": "2026-09-30 10:00:00"},
+        {"id": 990002, "email": "zzacct2@example.com", "username": "zzuser2", "role": "user",
+         "status": "pending", "sectors": "", "last_login_at": None},
+        {"id": 990003, "email": "zzacct3@example.com", "username": "zzuser3", "role": "admin",
+         "status": "rejected", "sectors": "", "last_login_at": None},
+    ], open(STUB_PATH, "w", encoding="utf-8"), ensure_ascii=False)
 
     # 启动隔离实例
     # 端口预清理：8651 若被遗留实例占用，新进程会绑定失败，测试将静默打到旧代码
@@ -530,7 +563,7 @@ def main():
     except FileNotFoundError:
         pass                            # 清理工具缺失不阻塞套件：干净环境端口本就空闲
     time.sleep(1)
-    env = dict(os.environ, MODEL_GATEWAY_PORT="8651")
+    env = dict(os.environ, MODEL_GATEWAY_PORT="8651", MG_ACCOUNTDB_STUB=STUB_PATH)
     os.makedirs(os.path.join(REPO, "logs"), exist_ok=True)  # 全新克隆无 logs/，子进程 stdout 落盘前先建
     proc = subprocess.Popen([sys.executable, "-m", "app.main"], cwd=REPO, env=env,
                             stdout=open(os.path.join(REPO, "logs", "regression_8651.log"), "ab"),
@@ -1972,6 +2005,171 @@ def main():
 
         # 收尾：停用插件（deep_clean 兜底再清 config 残留）
         httpx.post(f"{BASE}/admin/plugins/affinity/disable", headers=ADMIN, timeout=15)
+
+        # ===== T25（v2.17.0）账号权限管理：gginfo.users 只读 + 账号↔Key 绑定 + GET /account/keys =====
+        # 账号库走 MG_ACCOUNTDB_STUB 桩（990001 active / 990002 pending / 990003 rejected），不依赖真实 MySQL
+        QAUTH = {"Authorization": "Bearer " + cfg.get("account_db", {}).get("query_token", T25_TOKEN)}
+
+        def acct_bind(account_id, key_id, key_type):
+            return httpx.post(f"{BASE}/admin/accounts/bindings", headers=ADMIN,
+                              json={"account_id": str(account_id), "key_id": key_id, "key_type": key_type}, timeout=10)
+
+        def acct_get(account, by="query"):
+            h = dict(QAUTH)
+            if by == "header":
+                h["account"] = account
+                return httpx.get(f"{BASE}/account/keys", headers=h, timeout=10)
+            return httpx.get(f"{BASE}/account/keys", headers=h, params={"account": account}, timeout=10)
+
+        def mkkey(name, pools=("zzsw",)):
+            r = httpx.post(f"{BASE}/admin/keys", headers=ADMIN,
+                           json={"name": name, "type": "user", "allowed_pools": list(pools)}, timeout=10)
+            assert r.status_code == 200, r.text
+            return r.json()["key"]
+
+        # a) 类型校验：非法 key_type 422 列合法值
+        r = acct_bind("990001", 999999, "bogus")
+        check("T25a 非法key_type 422列合法值", r.status_code == 422 and "rerank" in r.text and "net" in r.text,
+              (r.status_code, r.text[:150]))
+        # b) 账号不存在 404
+        k5 = mkkey("zzkey5")
+        r = acct_bind("999999", k5["id"], "net")
+        check("T25b 账号不存在404", r.status_code == 404 and "gginfo" in r.text, (r.status_code, r.text[:150]))
+        # c) Key 不存在 404
+        r = acct_bind("990001", 424242, "net")
+        check("T25c Key不存在404", r.status_code == 404, r.status_code)
+        # d) happy path：绑定 + GET（header 传 email）返回 key 明文 + type
+        r = acct_bind("990001", k5["id"], "net")
+        check("T25d1 绑定成功", r.status_code == 200 and r.json().get("ok"), (r.status_code, r.text[:150]))
+        r = acct_get("zzacct1@example.com", by="header")
+        j25 = r.json() if r.status_code == 200 else {}
+        check("T25d2 GET(header email)返回key明文+type",
+              r.status_code == 200 and j25.get("count") == 1 and j25.get("account") == "zzacct1@example.com"
+              and j25["keys"][0]["key"] == k5["secret"] and j25["keys"][0]["type"] == "net",
+              (r.status_code, r.text[:200]))
+        # e) username 传参 + 大小写不敏感
+        r = acct_get("ZZUSER1", by="header")
+        check("T25e GET(username大小写不敏感)", r.status_code == 200 and r.json().get("count") == 1,
+              (r.status_code, r.text[:150]))
+        # f) query 传参
+        r = acct_get("zzacct1@example.com")
+        check("T25f GET(query传参)", r.status_code == 200 and r.json().get("count") == 1, r.status_code)
+        # g) 鉴权：错误令牌 401 / 管理密码不能当查询令牌 / 缺 account 参数 400
+        r = httpx.get(f"{BASE}/account/keys", headers={"Authorization": "Bearer wrong-token"}, timeout=10)
+        check("T25g1 错误令牌401", r.status_code == 401, r.status_code)
+        r = httpx.get(f"{BASE}/account/keys", headers={"Authorization": "Bearer " + cfg["server"]["api_key"],
+                                                       "account": "zzacct1@example.com"}, timeout=10)
+        check("T25g2 管理密码非查询令牌401", r.status_code == 401, r.status_code)
+        r = httpx.get(f"{BASE}/account/keys", headers=QAUTH, timeout=10)
+        check("T25g3 缺account参数400", r.status_code == 400 and "account" in r.text, (r.status_code, r.text[:120]))
+        # h) 状态校验：pending / rejected 拒绝取 Key
+        r = acct_get("zzacct2@example.com", by="header")
+        check("T25h1 pending账号403", r.status_code == 403 and "pending" in r.text, (r.status_code, r.text[:150]))
+        r = acct_get("zzacct3@example.com", by="header")
+        check("T25h2 rejected账号403", r.status_code == 403, r.status_code)
+        # i) 未知账号 404
+        r = acct_get("nobody@example.com", by="header")
+        check("T25i 未知账号404", r.status_code == 404, r.status_code)
+        # j) 同账号同 Key 同类型重复 400（唯一保留的重复拒绝）
+        r = acct_bind("990001", k5["id"], "net")
+        check("T25j 同Key同类型重复400", r.status_code == 400 and "已以 net 类型绑定" in r.text, (r.status_code, r.text[:150]))
+        # j2) 同 Key 同账号换类型 → 200；GET 返回同一 key 值两条不同 type
+        r = acct_bind("990001", k5["id"], "emb")
+        check("T25j2 同Key叠emb类型200", r.status_code == 200 and r.json().get("ok"), (r.status_code, r.text[:150]))
+        r = acct_get("zzacct1@example.com", by="header")
+        j25b = r.json() if r.status_code == 200 else {}
+        check("T25j3 GET同Key两条不同type", r.status_code == 200 and j25b.get("count") == 2
+              and [g["type"] for g in j25b.get("keys", [])] == ["net", "emb"]
+              and j25b["keys"][0]["key"] == j25b["keys"][1]["key"] == k5["secret"],
+              (r.status_code, r.text[:200]))
+        # k) 同 Key 可叠类型、也可跨账号共享
+        k6 = mkkey("zzkey6")
+        r = acct_bind("990001", k6["id"], "local")
+        check("T25k1 同账号新Key绑定200", r.status_code == 200, (r.status_code, r.text[:150]))
+        r = acct_bind("990002", k6["id"], "local")
+        check("T25k2 跨账号共享同Key 200", r.status_code == 200 and r.json().get("ok"), (r.status_code, r.text[:150]))
+        # l) 5 条上限：叠满后第 6 条 400（按绑定条数计）
+        kx = {}
+        for nm, tp in (("zzkey7", "search"), ("zzkey8", "emb")):
+            kx[nm] = mkkey(nm)
+            assert acct_bind("990001", kx[nm]["id"], tp).status_code == 200
+        k9 = mkkey("zzkey9")
+        r = acct_bind("990001", k9["id"], "rerank")
+        check("T25l1 满5条后绑定400", r.status_code == 400 and "上限 5" in r.text, (r.status_code, r.text[:150]))
+        k10 = mkkey("zzkey10")
+        r = acct_bind("990001", k10["id"], "all")
+        check("T25l2 仍满员继续400", r.status_code == 400, r.status_code)
+        r = acct_get("zzacct1@example.com", by="header")
+        got = r.json().get("keys", []) if r.status_code == 200 else []
+        check("T25l3 GET按绑定序5条含重复值", r.status_code == 200
+              and [g["type"] for g in got] == ["net", "emb", "local", "search", "emb"]
+              and sum(1 for g in got if g["key"] == k5["secret"]) == 2,
+              (r.status_code, [g.get("type") for g in got]))
+        # m) 禁用 Key 不下发
+        k8 = kx["zzkey8"]
+        httpx.put(f"{BASE}/admin/keys/{k8['id']}", headers=ADMIN, json={"enabled": False}, timeout=10)
+        r = acct_get("zzacct1@example.com", by="header")
+        got = r.json().get("keys", []) if r.status_code == 200 else []
+        check("T25m 禁用Key不下发", r.status_code == 200 and len(got) == 4 and k8["secret"] not in [g["key"] for g in got],
+              (r.status_code, len(got)))
+        # n) 管理员 Key 禁止绑定
+        r = httpx.post(f"{BASE}/admin/keys", headers=ADMIN, json={"name": "zzkeyadm", "type": "admin"}, timeout=10)
+        admk = r.json()["key"]
+        r = acct_bind("990002", admk["id"], "net")
+        check("T25n 管理员Key禁止绑定", r.status_code == 400 and "管理员" in r.text, (r.status_code, r.text[:150]))
+        # o) 管理页账号列表：绑定 join 带 Key 名/禁用标记，绝不泄漏 secret
+        r = httpx.get(f"{BASE}/admin/accounts", headers=ADMIN, timeout=10)
+        accts = r.json().get("accounts", []) if r.status_code == 200 else []
+        a1 = next((a for a in accts if str(a["id"]) == "990001"), {})
+        b8 = next((b for b in a1.get("bindings", []) if b["key_id"] == k8["id"]), {})
+        check("T25o1 管理页账号+绑定join", r.status_code == 200 and len(accts) == 3
+              and len(a1.get("bindings", [])) == 5 and a1["bindings"][0]["key_name"] == "zzkey5"
+              and b8.get("key_enabled") is False,
+              (r.status_code, len(accts), len(a1.get("bindings", []))))
+        check("T25o2 管理端点不泄漏secret", all("secret" not in b for a2 in accts for b in a2.get("bindings", [])), None)
+        # p) 解绑：200 → 重复 404；重新启用 k8 后 GET 仍 4 个（已解绑不再下发）
+        r = httpx.delete(f"{BASE}/admin/accounts/bindings/{b8['id']}", headers=ADMIN, timeout=10)
+        check("T25p1 解绑200", r.status_code == 200 and r.json().get("ok"), r.status_code)
+        r = httpx.delete(f"{BASE}/admin/accounts/bindings/{b8['id']}", headers=ADMIN, timeout=10)
+        check("T25p2 重复解绑404", r.status_code == 404, r.status_code)
+        httpx.put(f"{BASE}/admin/keys/{k8['id']}", headers=ADMIN, json={"enabled": True}, timeout=10)
+        r = acct_get("zzacct1@example.com", by="header")
+        got = r.json().get("keys", []) if r.status_code == 200 else []
+        check("T25p3 解绑后不再下发", r.status_code == 200 and len(got) == 4 and k8["secret"] not in [g["key"] for g in got],
+              (r.status_code, len(got)))
+        # q) 删 Key 联动清绑定（k5 有 net+emb 两条绑定，全部清理）
+        r = httpx.delete(f"{BASE}/admin/keys/{k5['id']}", headers=ADMIN, timeout=10)
+        rows = DB.execute("SELECT * FROM account_key_bindings WHERE key_id=?", (k5["id"],)).fetchall()
+        check("T25q 删Key联动清全部绑定", r.status_code == 200 and len(rows) == 0, (r.status_code, len(rows)))
+        # s) pending 账号可预绑定，但 GET 取 Key 仍 403
+        r = acct_bind("990002", k10["id"], "net")
+        check("T25s1 pending账号可预绑定", r.status_code == 200, (r.status_code, r.text[:150]))
+        r = acct_get("zzacct2@example.com", by="header")
+        check("T25s2 pending账号GET取Key 403", r.status_code == 403, r.status_code)
+        # t) 60s 缓存：refresh=1 强制实时查（force 路径）
+        r = httpx.get(f"{BASE}/admin/accounts", headers=ADMIN, params={"refresh": 1}, timeout=10)
+        check("T25t refresh强制实时200", r.status_code == 200 and len(r.json().get("accounts", [])) == 3,
+              (r.status_code, r.text[:120]))
+        # r) 双面板账号页控件在位（含排序下拉）
+        ph = open(os.path.join(REPO, "static", "hfadmin.html"), encoding="utf-8").read()
+        pa = open(os.path.join(REPO, "static", "index.html"), encoding="utf-8").read()
+        check("T25r 双面板账号页在位",
+              all(k in ph for k in ("pane-accounts", "loadAccounts", "overlay-acctbind", "acct-sort", "sortAccounts"))
+              and all(k in pa for k in ("tab-accounts", "loadAccounts", "overlay-acctbind", "acct-sort", "sortAccounts")), None)
+
+        # ===== T32（v2.17.0）config 版本链：save_config 落盘前自动快照旧版到 backup/config_history/ =====
+        hist_dir = os.path.join(REPO, "backup", "config_history")
+        snaps = sorted(f for f in os.listdir(hist_dir) if f.startswith("config_") and f.endswith(".json")) \
+            if os.path.isdir(hist_dir) else []
+        check("T32a save_config自动快照生成", len(snaps) >= 1, len(snaps))
+        snap_ok = False
+        if snaps:
+            try:
+                sj = json.load(open(os.path.join(hist_dir, snaps[-1]), encoding="utf-8"))
+                snap_ok = isinstance(sj, dict) and "providers" in sj and "pools" in sj
+            except Exception:
+                snap_ok = False
+        check("T32b 快照为完整config(含providers/pools)", snap_ok, None)
 
     finally:
         try:

@@ -268,6 +268,11 @@ main { max-width: 1240px; margin: 0 auto; padding: 40px 24px 90px; }
 .b-once { background: rgba(175, 82, 222, 0.12); color: #7d26a8; }
 .b-5h { background: rgba(255, 159, 10, 0.16); color: #a04a00; }
 .b-local { background: rgba(52, 211, 153, 0.14); color: #0f9d6e; }
+.b-net { background: rgba(0, 122, 255, 0.12); color: #0040dd; }
+.b-search { background: rgba(175, 82, 222, 0.12); color: #7d26a8; }
+.b-emb { background: rgba(52, 199, 89, 0.14); color: #1b7a3d; }
+.b-rerank { background: rgba(255, 159, 10, 0.16); color: #a04a00; }
+.b-all { background: rgba(255, 45, 85, 0.12); color: #c1001d; }
 .theme-switch { display:inline-flex; align-items:center; gap:7px; margin-right:12px; cursor:pointer; user-select:none; }
 .theme-switch .ts-opt { font-size:12px; color:#999; }
 .theme-switch .ts-opt.ts-on { color:#222; font-weight:600; }
@@ -803,6 +808,7 @@ select { max-width: 100%; }
       <button class="tab" data-tab="stats">用量统计</button>
       <button class="tab" data-tab="logs">调用记录</button>
       <button class="tab" data-tab="keys">API 密钥</button>
+      <button class="tab" data-tab="accounts">账号权限</button>
       <button class="tab" data-tab="settings">🧩 插件中心</button>
     </nav>
     <div class="nav-right">
@@ -900,6 +906,27 @@ select { max-width: 100%; }
       <div class="pane-actions"><button class="btn btn-amber" onclick="showAddKey()">＋ 创建密钥</button></div>
     </div>
     <div id="key-list"><div class="spinner"></div></div>
+  </section>
+
+  <!-- ════════ 账号权限 ════════ -->
+  <section class="tab-pane" id="pane-accounts">
+    <div class="pane-head">
+      <div>
+        <div class="pane-title">账号权限</div>
+        <div class="pane-hint">账号只读自共享账号库 gginfo.users（MySQL，网关绝不写账号库；列表 60 秒缓存，「刷新」强制实时）。每账号最多 5 条绑定；同一把 Key 可在同账号叠多种类型、也可绑给多个账号；key_type（net/local/search/emb/rerank/all）为用途标注，随外部 GET /account/keys 返回给中转站，不影响 Key 本身的池权限。</div>
+      </div>
+      <div class="pane-actions">
+        <input id="acct-search" placeholder="搜索 email / 用户名" oninput="renderAccounts()" style="width:180px">
+        <select id="acct-sort" onchange="renderAccounts()">
+          <option value="reg">最新注册在前</option>
+          <option value="active">活跃优先（不活跃置尾）</option>
+          <option value="login">最后登录时间</option>
+          <option value="az">字母 A-Z</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" onclick="loadAccounts(true)">刷新</button>
+      </div>
+    </div>
+    <div id="account-list"><div class="spinner"></div></div>
   </section>
 
   <!-- ════════ 插件中心 ════════ -->
@@ -1244,6 +1271,31 @@ select { max-width: 100%; }
   </div>
 </div>
 
+<!-- ════════ 模态：账号绑定 Key（v2.17.0 账号权限管理）════════ -->
+<div class="overlay" id="overlay-acctbind">
+  <div class="modal" style="width:min(520px,100%)">
+    <h3>绑定 API Key</h3>
+    <div class="hint" style="margin-bottom:12px">账号 <b id="acctbind-account"></b></div>
+    <form onsubmit="submitAcctBind(event)">
+      <div class="fg"><label>API Key（列出全部启用的用户 Key，已绑类型会标注）</label><select id="acctbind-key" required></select></div>
+      <div class="fg"><label>类型标注 key_type（随 GET /account/keys 返回，纯标注不改权限）</label>
+        <select id="acctbind-type">
+          <option value="net">net — 云端对话模型</option>
+          <option value="local">local — 本地模型</option>
+          <option value="search">search — 搜索 / 检索</option>
+          <option value="emb">emb — embedding 嵌入</option>
+          <option value="rerank">rerank — 重排</option>
+          <option value="all">all — 全部 / 组合用途</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('overlay-acctbind')">取消</button>
+        <button type="submit" class="btn btn-amber">绑定</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- ════════ 模态：密钥创建成功 ════════ -->
 <div class="overlay" id="overlay-key-created">
   <div class="modal" style="width:min(520px,100%)">
@@ -1394,7 +1446,7 @@ function closeModal(id) { document.getElementById(id).classList.remove('show'); 
 function switchTab(name, el) {
   document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
   el.classList.add('active');
-  const order = ['models', 'pools', 'stats', 'logs', 'keys', 'settings'];
+  const order = ['models', 'pools', 'stats', 'logs', 'keys', 'accounts', 'settings'];
   order.forEach(t => {
     const pane = document.getElementById('pane-' + t);
     const isActive = t === name;
@@ -1415,6 +1467,7 @@ function switchTab(name, el) {
   if (name === 'stats') { loadStats(); statsTimer = setInterval(loadStats, 5000); }
   if (name === 'logs') { populateLogFilter(); loadDecisions(); logsTimer = setInterval(loadDecisions, 5000); }
   if (name === 'keys') loadKeys();
+  if (name === 'accounts') loadAccounts();
   if (name === 'settings') loadPluginCenter();
 }
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab, t)));
@@ -3505,6 +3558,117 @@ async function loadKeys() {
     </div>`).join('') || '<div class="hint">暂无 API 密钥，点击右上角创建。</div>';
   setInnerIfChanged(el, keyHtml);
 }
+
+/* ── 账号权限管理（v2.17.0：gginfo.users 只读 + 账号↔Key 绑定）── */
+let accountCache = [];
+let accountMeta = { bound_key_ids: [], bind_limit: 5 };
+let acctBindAccountId = null;
+const ACCT_TYPE_CLS = { net: 'b-net', local: 'b-local', search: 'b-search', emb: 'b-emb', rerank: 'b-rerank', all: 'b-all' };
+function acctStatusBadge(st) {
+  st = String(st || '');
+  if (st === 'active') return '<span class="badge b-free">active</span>';
+  if (st === 'pending') return '<span class="badge b-5h" title="待审核：外部取 Key 会被拒绝">pending</span>';
+  if (st === 'rejected') return '<span class="badge b-paid" title="已驳回：外部取 Key 会被拒绝">rejected</span>';
+  return `<span class="badge b-ghost" title="未知状态：外部取 Key 会被拒绝">${esc(st || '未知')}</span>`;
+}
+async function loadAccounts(force) {
+  const el = document.getElementById('account-list');
+  const data = await api('/admin/accounts' + (force ? '?refresh=1' : ''));   // 列表 60s 缓存，刷新按钮强制实时
+  if (!data) {
+    setInnerIfChanged(el, '<div class="card" style="border-left-color:var(--red)"><div class="card-title">账号库不可用</div><div class="card-sub">读取共享账号库失败（详细原因见上方提示）。请检查 MySQL 连通性 / pymysql 安装 / config.json account_db 配置后点「刷新」。网关转发与计费不受影响。</div></div>');
+    return;
+  }
+  accountCache = data.accounts || [];
+  accountMeta = data;
+  renderAccounts();
+}
+function sortAccounts(list) {
+  // reg=默认：MySQL 表序倒序（id 自增即注册顺序，最新注册最前——新账号最可能要绑 Key）
+  const idDesc = (a, b) => (Number(b.id) || 0) - (Number(a.id) || 0);
+  const mode = (document.getElementById('acct-sort') || {}).value || 'reg';
+  const arr = list.slice();
+  if (mode === 'active') return arr.sort((a, b) => ((a.status === 'active') ? 0 : 1) - ((b.status === 'active') ? 0 : 1) || idDesc(a, b));
+  if (mode === 'login') return arr.sort((a, b) => String(b.last_login_at || '').localeCompare(String(a.last_login_at || '')) || idDesc(a, b));
+  if (mode === 'az') return arr.sort((a, b) => String(a.email || a.username || '').localeCompare(String(b.email || b.username || ''), 'zh-CN'));
+  return arr.sort(idDesc);
+}
+function renderAccounts() {
+  const el = document.getElementById('account-list');
+  const kw = ((document.getElementById('acct-search') || {}).value || '').trim().toLowerCase();
+  const list = sortAccounts(accountCache.filter(a => !kw
+    || String(a.email || '').toLowerCase().includes(kw)
+    || String(a.username || '').toLowerCase().includes(kw)));
+  const limit = accountMeta.bind_limit || 5;
+  const html = list.map(a => {
+    const binds = a.bindings || [];
+    const full = binds.length >= limit;
+    const bindHtml = binds.map(b => {
+      const warn = b.key_missing ? '<span class="badge b-paid" title="Key 已删除">Key已删</span>'
+        : (!b.key_enabled ? '<span class="badge b-5h" title="Key 已禁用：外部取 Key 不会下发">已禁用</span>' : '');
+      return `<span class="badge ${ACCT_TYPE_CLS[b.key_type] || 'b-ghost'}">${esc(b.key_type)}</span> `
+        + `<span class="mono">${esc(b.key_name || ('Key#' + b.key_id))}</span>${warn} `
+        + `<button class="btn btn-red btn-sm" style="padding:1px 8px" onclick="delAcctBind(${b.id})">解绑</button>`;
+    }).join('<span style="margin:0 10px;color:var(--muted)">|</span>') || '<span style="color:var(--muted)">未绑定</span>';
+    return `
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">${esc(a.email || '(无 email)')} <span class="mono" style="color:var(--muted);font-size:12px">#${esc(a.id)}</span></div>
+          <div class="card-sub">用户名 ${esc(a.username || '—')} · 板块 ${esc(a.sectors || '—')} · 最近登录 ${a.last_login_at ? esc(String(a.last_login_at)) : '从未'}</div>
+        </div>
+        <div class="btn-row">
+          ${acctStatusBadge(a.status)}
+          ${a.role === 'admin' ? '<span class="badge b-paid">admin</span>' : ''}
+          <button class="btn btn-amber btn-sm" ${full ? 'disabled title="已达绑定上限"' : ''} onclick="showAcctBind('${esc(a.id)}')">＋ 绑定 Key</button>
+        </div>
+      </div>
+      <div class="grid" style="grid-template-columns:1fr">
+        <div>绑定 Key（${binds.length}/${limit}）<span style="margin-left:8px">${bindHtml}</span></div>
+      </div>
+    </div>`;
+  }).join('') || '<div class="hint">没有匹配的账号。</div>';
+  setInnerIfChanged(el, html);
+}
+async function showAcctBind(accountId) {
+  const a = accountCache.find(x => String(x.id) === String(accountId));
+  if (!a) return;
+  if ((a.bindings || []).length >= (accountMeta.bind_limit || 5)) { toast('该账号已达到 Key 绑定上限', true); return; }
+  acctBindAccountId = String(a.id);
+  document.getElementById('acctbind-account').textContent = (a.email || '(无 email)') + (a.username ? ' · ' + a.username : '');
+  const data = await api('/admin/keys');
+  if (!data) return;
+  const taken = {};   // 本账号下各 Key 已绑类型（同 Key 可叠多类型，下拉标注已绑组合）
+  (a.bindings || []).forEach(b => { (taken[b.key_id] = taken[b.key_id] || []).push(b.key_type); });
+  const opts = data.keys.filter(k => k.enabled && k.type !== 'admin')
+    .map(k => {
+      const tk = (taken[k.id] || []).join('/');
+      return `<option value="${k.id}">${esc(k.name)} #${k.id}${tk ? `（已绑: ${esc(tk)}）` : ''}</option>`;
+    }).join('');
+  document.getElementById('acctbind-key').innerHTML = opts
+    || '<option value="">（没有可绑定的 Key：无启用的用户 Key，请先在「API 密钥」页创建）</option>';
+  document.getElementById('overlay-acctbind').classList.add('show');
+}
+async function submitAcctBind(e) {
+  e.preventDefault();
+  const keyId = parseInt(document.getElementById('acctbind-key').value, 10);
+  if (!keyId) { toast('没有可绑定的 Key', true); return; }
+  const res = await api('/admin/accounts/bindings', {
+    method: 'POST',
+    body: JSON.stringify({ account_id: acctBindAccountId, key_id: keyId, key_type: document.getElementById('acctbind-type').value })
+  });
+  if (!res) return;   // 失败细节已由 api() toast 服务端 detail
+  closeModal('overlay-acctbind');
+  toast('✓ 已绑定');
+  loadAccounts();
+}
+async function delAcctBind(bid) {
+  if (!confirm('确定解绑该 Key？外部 GET /account/keys 将不再下发它。')) return;
+  const res = await api('/admin/accounts/bindings/' + bid, { method: 'DELETE' });
+  if (!res) return;
+  toast('✓ 已解绑');
+  loadAccounts();
+}
+
 let keyPoolCache = [];
 async function loadKeyPools() {
   const data = await api('/admin/pools');

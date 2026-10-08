@@ -1604,6 +1604,90 @@ async def headroom_stats_view(days: int = 7, _=Depends(verify_admin)):
     return await _hp.stats_view(days)
 
 
+# ── 账号权限管理（v2.17.0 自 model-gateway 移植：共享账号库 gginfo.users 只读 + 账号↔Key 绑定）──
+# 账号本体在 MySQL（192.168.5.35 gginfo.users，网关只读绝不写，见 app/core/accountdb.py）；
+# 绑定关系存网关 sqlite（account_key_bindings 表）。key_type 为纯标注（随
+# GET /account/keys 返回给中转站指示用途），不联动 Key 的池权限。
+
+@router.get("/accounts")
+async def list_accounts(refresh: int = 0, _=Depends(verify_admin)):
+    """共享账号库账号列表（只读 gginfo.users）+ 各账号的 Key 绑定（join 网关 Key 名/启用态，
+    绝不返回 secret）。账号列表走 60s 缓存（refresh=1 强制实时查，面板「刷新」按钮用）；
+    账号库不可达时 502 带排查指引，账号仍以 MySQL 为唯一事实源。"""
+    from app.core import accountdb, database as db
+    try:
+        accounts = await accountdb.list_accounts(force=bool(refresh))
+    except accountdb.AccountDBError as e:
+        raise HTTPException(status_code=e.http_status, detail=str(e))
+    bindings = await db.list_account_bindings()
+    keys = {k["id"]: k for k in await db.list_api_keys()}
+    by_acct: dict[str, list] = {}
+    for b in bindings:
+        k = keys.get(b["key_id"])
+        by_acct.setdefault(str(b["account_id"]), []).append({
+            **b,
+            "key_name": (k or {}).get("name", ""),
+            "key_enabled": bool(k and k.get("enabled")),
+            "key_missing": k is None,   # 正常不会出现（删 Key 联动清绑定），防御性展示
+        })
+    for a in accounts:
+        a["bindings"] = by_acct.get(str(a.get("id")), [])
+    return {"accounts": accounts,
+            "bound_key_ids": sorted({b["key_id"] for b in bindings}),
+            "types": list(accountdb.KEY_TYPES),
+            "bind_limit": accountdb.BIND_LIMIT}
+
+
+@router.post("/accounts/bindings")
+async def create_account_binding(request: Request, _=Depends(verify_admin)):
+    """绑定账号与 Key：校验链逐步报错（先校验后写库，被拒改动不落盘）。
+    同一把 Key 可在同账号下叠加多种类型标注，也可绑给多个账号（跨账号共享）；
+    仅「同账号+同 Key+同类型」的完全重复拒绝；每账号最多 5 条绑定；管理员 Key 无限制，禁止绑定下发。"""
+    from app.core import accountdb, database as db
+    body = await request.json()
+    key_type = str(body.get("key_type", "")).strip().lower()
+    if key_type not in accountdb.KEY_TYPES:
+        raise HTTPException(status_code=422,
+                            detail=f"非法 key_type '{key_type or '(缺失)'}'：仅支持 {'/'.join(accountdb.KEY_TYPES)}")
+    account_id = str(body.get("account_id", "")).strip()
+    if not account_id:
+        raise HTTPException(status_code=400, detail="缺少 account_id")
+    try:
+        acct = await accountdb.get_account_by_id(account_id)
+    except accountdb.AccountDBError as e:
+        raise HTTPException(status_code=e.http_status, detail=str(e))
+    if not acct:
+        raise HTTPException(status_code=404, detail=f"账号 #{account_id} 不存在：账号以共享账号库 gginfo.users 为准")
+    try:
+        key_id = int(body.get("key_id"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="key_id 必须为数字")
+    key = await db.get_api_key_by_id(key_id)
+    if not key:
+        raise HTTPException(status_code=404, detail=f"API Key #{key_id} 不存在")
+    if not key.get("enabled"):
+        raise HTTPException(status_code=400, detail=f"API Key #{key_id}（{key['name']}）已禁用，请先启用再绑定")
+    if key.get("type") == "admin":
+        raise HTTPException(status_code=400, detail="管理员 Key 无任何限制，禁止绑定给账号下发（请改用用户 Key）")
+    if await db.get_account_binding(str(acct["id"]), key_id, key_type):
+        raise HTTPException(status_code=400,
+                            detail=f"API Key #{key_id} 已以 {key_type} 类型绑定在该账号下，无需重复绑定")
+    bindings = await db.list_account_bindings(account_id)
+    if len(bindings) >= accountdb.BIND_LIMIT:
+        raise HTTPException(status_code=400,
+                            detail=f"该账号已有 {len(bindings)} 条绑定，达到上限 {accountdb.BIND_LIMIT} 条；请先解绑后再添加")
+    bid = await db.add_account_binding(str(acct["id"]), acct.get("email") or "", key_id, key_type)
+    return {"ok": True, "id": bid}
+
+
+@router.delete("/accounts/bindings/{binding_id}")
+async def delete_account_binding(binding_id: int, _=Depends(verify_admin)):
+    from app.core import database as db
+    if not await db.remove_account_binding(binding_id):
+        raise HTTPException(status_code=404, detail=f"绑定记录 #{binding_id} 不存在（可能已解绑）")
+    return {"ok": True}
+
+
 # ── 用户（预留：未来普通用户账号体系）──────────────────────────────────
 
 @router.get("/users")

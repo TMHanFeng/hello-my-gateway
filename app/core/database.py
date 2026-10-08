@@ -350,6 +350,22 @@ async def init_db():
             )
         """)
         await db.execute("CREATE INDEX IF NOT EXISTS idx_responses_store_expires ON responses_store(expires_at)")
+        # v2.17.0 账号权限管理（自 model-gateway 移植）：共享账号库账号 ↔ 网关 Key 绑定
+        # （账号本体在 MySQL gginfo.users，只读见 accountdb.py）。同一把 Key 可在同账号叠
+        # 多类型、也可绑给多个账号，仅「账号×Key×类型」三元组唯一（完全重复无意义）。
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS account_key_bindings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id TEXT NOT NULL,
+                account_email TEXT DEFAULT '',
+                key_id INTEGER NOT NULL,
+                key_type TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                UNIQUE (account_id, key_id, key_type)
+            )
+        """)
+        await db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_akb_account ON account_key_bindings(account_id)")
         await db.commit()
 
 
@@ -1284,7 +1300,57 @@ async def delete_api_key(key_id: int):
         await db.execute("DELETE FROM api_key_usage WHERE key_id = ?", (key_id,))
         await db.execute("DELETE FROM api_key_hourly_usage WHERE key_id = ?", (key_id,))
         await db.execute("DELETE FROM key_rotation_log WHERE key_id = ?", (key_id,))
+        # v2.17.0：删 Key 联动清理账号绑定（含多类型多账号的全部条目），不留孤儿
+        await db.execute("DELETE FROM account_key_bindings WHERE key_id = ?", (key_id,))
         await _commit(db)
+
+
+# ── 账号 Key 绑定（v2.17.0 账号权限管理：共享账号库账号 ↔ 网关 Key）──────
+# 绑定关系只存网关自己的 sqlite；账号本体在 MySQL gginfo.users（只读，见 accountdb.py）。
+
+async def list_account_bindings(account_id: str = "") -> list[dict]:
+    """account_id 为空返回全部绑定（管理页 join 用），否则只返回该账号的（id 正序≈绑定先后）。"""
+    async with _maybe_lock():
+        db = await _get_conn()
+        if account_id:
+            cursor = await db.execute(
+                "SELECT * FROM account_key_bindings WHERE account_id = ? ORDER BY id", (account_id,))
+        else:
+            cursor = await db.execute("SELECT * FROM account_key_bindings ORDER BY id")
+        rows = await cursor.fetchall()
+        return [dict(r) for r in rows]
+
+
+async def get_account_binding(account_id: str, key_id: int, key_type: str) -> dict | None:
+    """查「账号×Key×类型」三元组是否已绑定（同 Key 可叠类型/跨账号，仅完全重复拒绝）。"""
+    async with _maybe_lock():
+        db = await _get_conn()
+        cursor = await db.execute(
+            "SELECT * FROM account_key_bindings WHERE account_id = ? AND key_id = ? AND key_type = ?",
+            (account_id, key_id, key_type),
+        )
+        r = await cursor.fetchone()
+        return dict(r) if r else None
+
+
+async def add_account_binding(account_id: str, account_email: str, key_id: int, key_type: str) -> int:
+    async with _maybe_lock():
+        db = await _get_conn()
+        cursor = await db.execute(
+            """INSERT INTO account_key_bindings (account_id, account_email, key_id, key_type, created_at)
+               VALUES (?, ?, ?, ?, ?)""",
+            (account_id, account_email, key_id, key_type, time.time()),
+        )
+        await _commit(db)
+        return cursor.lastrowid
+
+
+async def remove_account_binding(binding_id: int) -> bool:
+    async with _maybe_lock():
+        db = await _get_conn()
+        cursor = await db.execute("DELETE FROM account_key_bindings WHERE id = ?", (binding_id,))
+        await _commit(db)
+        return cursor.rowcount > 0
 
 
 # ── API Key 用量（daily / rolling_5h / one_time 语义，与模型一致）──────

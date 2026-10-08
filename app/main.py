@@ -680,6 +680,53 @@ async def version_info():
     return {"version": GATEWAY_VERSION, "commit": GATEWAY_COMMIT}
 
 
+# ================= 账号取 Key 端点（v2.17.0 账号权限管理，供中转站对接） =================
+# GET /account/keys：Authorization: Bearer <config.account_db.query_token>（专用查询令牌，
+# 与管理密码/模型调用 Key 完全分离）。account 传参：请求头 account: <email|username> 优先、
+# 查询串 ?account= 兜底。返回该账号绑定的网关 Key 明文与类型标注（key_type 纯标注；已删除/
+# 已禁用的 Key 不下发；非 active 账号拒绝——对齐共享账号库对接指南"pending/rejected 应拒绝"）。
+
+async def _account_query_auth(request: Request) -> None:
+    import hmac
+    from app.core.config import load_config
+    cfg = load_config().get("account_db") or {}
+    expected = str(cfg.get("query_token") or "")
+    if not expected:
+        raise HTTPException(status_code=503,
+                            detail="网关未配置账号查询令牌（config.json account_db.query_token），该端点不可用")
+    auth = request.headers.get("Authorization", "")
+    provided = auth[7:].strip() if auth.startswith("Bearer ") else ""
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=401, detail="Invalid query token")
+
+
+@app.get("/account/keys")
+async def account_keys(request: Request):
+    from app.core import accountdb, database as db
+    await _account_query_auth(request)
+    ident = (request.headers.get("account") or request.query_params.get("account") or "").strip()
+    if not ident:
+        raise HTTPException(status_code=400,
+                            detail="缺少 account 参数：请在请求头 account: <email|username> 或查询串 ?account= 中提供账号")
+    try:
+        acct = await accountdb.get_account(ident)
+    except accountdb.AccountDBError as e:
+        raise HTTPException(status_code=e.http_status, detail=str(e))
+    if not acct:
+        raise HTTPException(status_code=404, detail=f"账号 '{ident}' 不存在（以共享账号库 gginfo.users 为准）")
+    if str(acct.get("status") or "") != "active":
+        raise HTTPException(status_code=403,
+                            detail=f"账号 '{ident}' 状态为 {acct.get('status') or '(空)'}，非 active 账号禁止取 Key")
+    keys_out = []
+    for b in sorted(await db.list_account_bindings(str(acct["id"])), key=lambda x: x["created_at"]):
+        k = await db.get_api_key_by_id(b["key_id"])
+        if not k or not k.get("enabled"):
+            continue  # 已删除/已禁用的 Key 不下发（管理面板可见绑定并提示清理）
+        keys_out.append({"key": k["secret"], "type": b["key_type"]})
+    logger.info(f"[账号取Key] account={acct.get('email') or ident} 下发 {len(keys_out)} 个 Key")
+    return {"account": acct.get("email") or ident, "count": len(keys_out), "keys": keys_out}
+
+
 # 池级 Switch 切换端点（POST /{池名}?switch=local|net）已插件化：
 # 由 app/plugins/installed/switch_pool 在插件中心 load_all 时动态注册/注销（可热插拔），
 # 末尾的 plugin_center.load_all(app) 保证其路由排在所有固定路径之后，不遮蔽任何既有端点。
