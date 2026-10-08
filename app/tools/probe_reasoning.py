@@ -317,6 +317,55 @@ def _off_dropped(off_len: int, baseline: int, on_len: int = 0) -> bool:
     return on_len > 0  # 基线不思考时，用"开了之后确实思考"证明开关有效
 
 
+def verify_mapping(target: dict, mapping: dict) -> dict:
+    """v2.19.0 文档生成的实测校验闸门：拿 LLM 产出的 reasoning_map 逐档真实打上游。
+
+    判定口径与探测器完全一致：
+    - 每个去重片段必须被上游接受（200）；
+    - off 档须真实压掉思考（_off_dropped 阈值）；
+    - 档位片段互不相同时须有实测梯度（_has_gradient 阈值）；纯开关形态（片段全同）不判梯度。
+    返回 {ok, errors, lens, baseline}；每次调用照常按 target.billing_model 入账（call_upstream 内置）。
+    """
+    baseline_r = call_with_retry(target, None)
+    if baseline_r["status"] != 200:
+        return {"ok": False, "errors": [f"基线请求失败（{baseline_r['status'] or baseline_r['error'][:60]}），无法校验"],
+                "lens": {}, "baseline": 0}
+    # 去重片段：相同片段只打一次（纯开关形态五档同片段时只发 2 次请求）
+    distinct: dict[str, dict] = {}   # json 串 -> 片段
+    frag_levels: dict[str, list[str]] = {}  # json 串 -> 覆盖的档位名
+    for lv, frag in mapping.items():
+        k = json.dumps(frag, sort_keys=True, ensure_ascii=False)
+        distinct.setdefault(k, frag)
+        frag_levels.setdefault(k, []).append(lv)
+
+    lens: dict[str, int] = {}
+    errors: list[str] = []
+    off_key = None
+    for k, frag in distinct.items():
+        r = call_with_retry(target, frag)
+        lvs = frag_levels[k]
+        time.sleep(0.3)
+        if r["status"] != 200:
+            errors.append(f"档位 {'/'.join(lvs)} 片段被上游拒绝（{r['status']} {r['error'][:60]}）")
+            continue
+        for lv in lvs:
+            lens[lv] = r["reasoning_len"]
+        if "off" in lvs:
+            off_key = k
+    # off 有效性：与"开启参考"（最低非 off 档）或基线对比
+    if off_key and not errors:
+        on_lens = [v for lv, v in lens.items() if lv != "off"]
+        on_ref = max(on_lens) if on_lens else 0
+        if not _off_dropped(lens.get("off", 0), baseline_r["reasoning_len"], on_ref):
+            errors.append(f"off 片段未真实关闭思考（off={lens.get('off', 0)} 字 vs 开启参考={on_ref} 字 / 基线={baseline_r['reasoning_len']} 字）")
+    # 梯度判定：非 off 档位片段互不相同时才要求（纯开关形态免检）
+    level_lens = {lv: v for lv, v in lens.items() if lv != "off"}
+    if not errors and len({json.dumps(mapping[lv], sort_keys=True) for lv in level_lens}) >= 2:
+        if not _has_gradient(level_lens, baseline_r["reasoning_len"]):
+            errors.append(f"档位片段无实测梯度（各档思考字数 {level_lens}），深度控制疑似无效")
+    return {"ok": not errors, "errors": errors, "lens": lens, "baseline": baseline_r["reasoning_len"]}
+
+
 def probe_anthropic(target: dict, rec: dict, log):
     rec["family"] = "anthropic thinking(type,budget_tokens)"
     off = {"thinking": {"type": "disabled"}}

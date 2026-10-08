@@ -29,6 +29,8 @@ REFS = [{"title": "参考1", "url": "https://example.com/a"}, {"title": "参考2
 
 captured_bodies = []      # mock 收到的请求体(供思考映射断言)
 mock_mode = {"usage": True, "think": False, "cached": False}
+gen_calls = []            # T33：mock 收到的思考映射「文档生成」请求体
+gen_state = {"n": 0}      # T33：生成请求计数（repair 场景按奇偶切换坏/好 JSON）
 
 
 def cur_usage():
@@ -46,6 +48,39 @@ class MockHandler(BaseHTTPRequestHandler):
         content = "答案"
         if mock_mode["think"]:
             content = "<think>思考过程</think>答案"
+        # T33/T35（v2.18.0→v2.19.0）思考映射文档生成+实测校验：生成池按场景返回
+        # 合法JSON/无信息/首轮坏JSON/持续坏JSON；校验片段（带思考参数的请求）按 off/开 返回不同思考行为
+        if mock_mode.get("reasoning_gen"):
+            gen_calls.append(body)
+            gen_state["n"] += 1
+            _mode = mock_mode["reasoning_gen"]
+            # 区分两类调用：实测校验探针用探测器小 prompt；LLM 生成调用是文档全文（含【上游模型名】标记）。
+            # 生成调用可能被网关注入默认 reasoning_effort（生成池模型自带映射），不能凭片段键区分。
+            _msgs = body.get("messages") or []
+            _u = (_msgs[-1].get("content") or "") if _msgs and isinstance(_msgs[-1], dict) else ""
+            _is_verify = "一个房间里有3支蜡烛" in _u
+            _has_frag = any(k in body for k in
+                            ("reasoning_effort", "reasoning", "thinking", "enable_thinking", "chat_template_kwargs"))
+            _is_off = ((isinstance(body.get("thinking"), dict) and body["thinking"].get("type") == "disabled")
+                       or body.get("enable_thinking") is False
+                       or (isinstance(body.get("reasoning"), dict) and body["reasoning"].get("enabled") is False))
+            if _is_verify and _has_frag and not _is_off:
+                # v2.19.0 实测校验的"开启"片段：返回带思考的响应（供 off 有效性/梯度判定）
+                content = "<think>该档位的思考过程，用于实测校验梯度与关闭判定。</think>答案"
+                # 落到下方默认非流式分支，用此 content 返回
+            elif _mode == "ok":
+                content = json.dumps({"off": {"thinking": {"type": "disabled"}},
+                                      "low": {"reasoning_effort": "low"},
+                                      "high": {"reasoning_effort": "high"}}, ensure_ascii=False)
+            elif _mode == "empty":
+                content = "根据文档内容，该模型没有提供任何思考/推理参数控制说明。"
+            elif _mode == "repair":
+                content = '{"off": {thinking: disabled}' if gen_state["n"] == 1 else json.dumps(
+                    {"off": {"thinking": {"type": "disabled"}}, "max": {"reasoning_effort": "max"}},
+                    ensure_ascii=False)
+            elif _mode == "bad":
+                content = '{"off": {"model": "gpt-x"}, "bogus": {"x": 1}}'
+            # 落到下方默认非流式分支，用此 content 返回
         # T15（问题30）：模拟 DashScope 对 <10×10 图片的确定性拒绝
         if str(body.get("model", "")).startswith("mock-bad400"):
             out_b = json.dumps({"error": {"code": "InternalError.Algo.InvalidParameter",
@@ -326,6 +361,17 @@ TEST_MODELS = [
     # T30f-h（v2.16.1）openai_responses 上游协议：mock 以 Responses 格式收发
     {"id": "zzbt/echo-resp", "name": "mock-resp", "provider_id": "zzmockr", "modality": "text",
      "is_free": True, "daily_token_limit": 1000000000},
+    # T33（v2.18.0）思考映射文档生成目标：初始无 reasoning_map，由生成端点写入
+    {"id": "zzbt/gen-target", "name": "mock-gen-target", "provider_id": "zzmock", "modality": "text",
+     "is_free": True, "daily_token_limit": 1000000000},
+    # T35（v2.19.0）实测校验失败场景：上游名以 mock-bad400 开头 → 校验请求恒 400
+    {"id": "zzbt/gen-verify-bad", "name": "mock-bad400-gen", "provider_id": "zzmock", "modality": "text",
+     "is_free": True, "daily_token_limit": 1000000000},
+    # T36（v2.19.0）保存后自动探测：勾选正常模型 / 勾选坏上游模型（探测失败态）
+    {"id": "zzbt/auto-probe", "name": "mock-auto-probe", "provider_id": "zzmock", "modality": "text",
+     "is_free": True, "daily_token_limit": 1000000000, "reasoning_auto": True},
+    {"id": "zzbt/auto-probe-bad", "name": "mock-bad400-autoprobe", "provider_id": "zzmock", "modality": "text",
+     "is_free": True, "daily_token_limit": 1000000000, "reasoning_auto": True},
 ]
 TEST_IDS = [m["id"] for m in TEST_MODELS]
 
@@ -346,7 +392,7 @@ def deep_clean():
     for pn in ("zzreq", "zzonce", "zzsmart", "zznso", "zzgift", "zzrpm", "zzvalve", "zzvnl", "zzqfp", "zzqfp2",
                "zzqfws2", "zzsump", "zzbad", "zzlocal", "zzswitch", "zzhr", "zzhrctl", "zzsw", "zzsw2",
                "zzswsubl", "zzswsubn", "zzswnest", "zzswnestn", "zzcost", "zzpaid", "zzpaid2", "zzpaid3",
-               "zzresp", "zztool", "zzrespp", "zzaff", "zzaffsw", "zzaffemb"):
+               "zzresp", "zztool", "zzrespp", "zzaff", "zzaffsw", "zzaffemb", "zzgen"):
         c.get("pools", {}).pop(pn, None)
     # T31：affinity 插件状态还原为未配置（default_enabled=false → 停用；生产用户后续自行开启）
     if isinstance(c.get("plugins"), dict):
@@ -522,6 +568,8 @@ def main():
     c["pools"]["zztool"] = {"model_ids": ["zzbt/echo-tool"], "strategy": "sequential"}
     # T30f-h openai_responses 上游协议池
     c["pools"]["zzrespp"] = {"model_ids": ["zzbt/echo-resp"], "strategy": "sequential"}
+    # T33（v2.18.0）思考映射文档生成：目标模型（无映射起点）+ 生成执行池（mock 上游的 echo-token）
+    c["pools"]["zzgen"] = {"model_ids": ["zzbt/echo-token"], "strategy": "sequential"}
     # T31（v2.16.2）缓存亲和路由：load_balance 池（无亲和时轮询打散 = 缓存 miss 场景）、
     # switch 池（定向请求旁路验证）、embedding 池（模态预筛后候选 ≥2）
     c["pools"]["zzaff"] = {"model_ids": ["zzbt/echo-token", "zzbt/echo-req", "zzbt/echo-smart"],
@@ -2170,6 +2218,277 @@ def main():
             except Exception:
                 snap_ok = False
         check("T32b 快照为完整config(含providers/pools)", snap_ok, None)
+
+        # ===== T33（v2.18.0）思考映射「文档生成」：粘贴文档 → 后台调一次 LLM → 校验 → 自动生效 =====
+        import pathlib
+        _hf = pathlib.Path(REPO, "static", "hfadmin.html").read_text(encoding="utf-8")
+        check("T33a0 面板在位(弹层/按钮/徽章/轮询)", all(s in _hf for s in
+              ("overlay-reasongen", "openReasonGen", "submitReasonGen", "startGenPolling",
+               "reasonBadge", "🤖 文档生成", "gen_fail_reason")), None)
+        _sg = pathlib.Path(REPO, "scripts", "stop_gateway.ps1").read_text(encoding="utf-8", errors="ignore")
+        check("T33a1 stop脚本核验串已修(app.main/无旧仓库名)",
+              "*app.main*" in _sg and "*hello-my-gateway*" not in _sg, None)
+        _rdme = pathlib.Path(REPO, "README.md").read_text(encoding="utf-8", errors="ignore")
+        check("T33a2 README自启示例已指 hellonew",
+              "hello-my-gateway\\scripts\\start_gateway.ps1" not in _rdme
+              and "D:\\AIcoding\\hellonew\\scripts\\start_gateway.ps1" in _rdme, None)
+
+        _GT = "zzbt/gen-target"
+
+        def _gen_info():
+            r = httpx.get(f"{BASE}/admin/reasoning", headers=ADMIN, timeout=15)
+            return r.json()["models"].get(_GT, {}) if r.status_code == 200 else {}
+
+        def _wait_gen(timeout=25):
+            deadline = time.time() + timeout
+            info = {}
+            while time.time() < deadline:
+                info = _gen_info()
+                if info.get("gen_status") in ("ok", "failed"):
+                    return info
+                time.sleep(1)
+            return info
+
+        def _model_cfg():
+            r = httpx.get(f"{BASE}/admin/models", headers=ADMIN, timeout=15)
+            return next((m for m in r.json()["models"] if m["id"] == _GT), {})
+
+        _DOC = ("思考参数说明：本模型支持 reasoning_effort 参数，取值 minimal/low/medium/high/max。"
+                "传 thinking.type=disabled 可关闭思考。")
+
+        # 场景1：合法 JSON → 自动写入 reasoning_map 并生效
+        mock_mode["reasoning_gen"] = "ok"
+        gen_state["n"] = 0
+        r = httpx.post(f"{BASE}/admin/reasoning/generate", headers=ADMIN, timeout=15,
+                       json={"model_id": _GT, "doc_text": _DOC, "pool": "zzgen"})
+        check("T33b1 生成受理(queued)", r.status_code == 200 and r.json().get("queued") is True, r.text[:120])
+        info = _wait_gen()
+        check("T33b2 生成结论 ok", info.get("gen_status") == "ok", info.get("gen_fail_reason"))
+        check("T33b3 建议来源=llm-doc", info.get("suggested_source") == "llm-doc", info.get("suggested_source"))
+        _m = _model_cfg()
+        check("T33b4 config 已写入 reasoning_map(off/high 在位)",
+              isinstance(_m.get("reasoning_map"), dict) and "off" in _m["reasoning_map"]
+              and "high" in _m["reasoning_map"], _m.get("reasoning_map"))
+        check("T33b5 上游调用数=生成1+校验(基线1+去重片段3)", gen_state["n"] == 5, gen_state["n"])
+
+        # 场景2：文档无思考信息（LLM 输出无 JSON）→ 精确文案，config 不动
+        mock_mode["reasoning_gen"] = "empty"
+        gen_state["n"] = 0
+        r = httpx.post(f"{BASE}/admin/reasoning/generate", headers=ADMIN, timeout=15,
+                       json={"model_id": _GT, "doc_text": "该模型是一个普通对话模型。", "pool": "zzgen"})
+        check("T33c1 空场景受理", r.status_code == 200, r.text[:120])
+        info = _wait_gen()
+        check("T33c2 失败文案精确(无法提取…请重新提供)",
+              info.get("gen_status") == "failed"
+              and info.get("gen_fail_reason") == "无法提取思考映射信息，请重新提供", info.get("gen_fail_reason"))
+        check("T33c3 失败不改 config", _model_cfg().get("reasoning_map") == _m.get("reasoning_map"), None)
+
+        # 场景3：首轮坏 JSON → 修复轮恰好一次 → 成功生效
+        mock_mode["reasoning_gen"] = "repair"
+        gen_state["n"] = 0
+        r = httpx.post(f"{BASE}/admin/reasoning/generate", headers=ADMIN, timeout=15,
+                       json={"model_id": _GT, "doc_text": _DOC, "pool": "zzgen"})
+        check("T33d0 修复场景受理", r.status_code == 200, r.text[:120])
+        info = _wait_gen()
+        check("T33d1 修复轮后成功", info.get("gen_status") == "ok", info.get("gen_fail_reason"))
+        check("T33d2 修复轮+实测校验(生成2+校验基线1+片段2=5)", gen_state["n"] == 5, gen_state["n"])
+        _m = _model_cfg()
+        check("T33d3 修复结果已写入 config(max 档在位)",
+              isinstance(_m.get("reasoning_map"), dict) and "max" in _m["reasoning_map"],
+              _m.get("reasoning_map"))
+
+        # 场景4：持续坏 JSON（保留键+未知档位）→ 修复一次仍失败
+        mock_mode["reasoning_gen"] = "bad"
+        gen_state["n"] = 0
+        r = httpx.post(f"{BASE}/admin/reasoning/generate", headers=ADMIN, timeout=15,
+                       json={"model_id": _GT, "doc_text": _DOC, "pool": "zzgen"})
+        info = _wait_gen()
+        check("T33e1 持续坏JSON失败(前缀=思考映射失败)",
+              info.get("gen_status") == "failed"
+              and str(info.get("gen_fail_reason", "")).startswith("思考映射失败"), info.get("gen_fail_reason"))
+        check("T33e2 坏JSON只修复一次不进校验(共2次)", gen_state["n"] == 2, gen_state["n"])
+        check("T33e3 config 保持上次成功值", _model_cfg().get("reasoning_map") == _m.get("reasoning_map"), None)
+        mock_mode["reasoning_gen"] = None
+
+        # 输入校验：空文档 / embedding 模型 / 千帆协议模型 / 生成池含搜索模型 / 超长截断
+        r = httpx.post(f"{BASE}/admin/reasoning/generate", headers=ADMIN, timeout=15,
+                       json={"model_id": _GT, "doc_text": "   "})
+        check("T33f1 空文档 400", r.status_code == 400, r.status_code)
+        r = httpx.post(f"{BASE}/admin/reasoning/generate", headers=ADMIN, timeout=15,
+                       json={"model_id": "zzbt/echo-emb", "doc_text": _DOC})
+        check("T33f2 embedding 模型 400", r.status_code == 400, r.status_code)
+        r = httpx.post(f"{BASE}/admin/reasoning/generate", headers=ADMIN, timeout=15,
+                       json={"model_id": "zzbt/echo-qf", "doc_text": _DOC})
+        check("T33f3 千帆协议 400", r.status_code == 400, r.status_code)
+        r = httpx.post(f"{BASE}/admin/reasoning/generate", headers=ADMIN, timeout=15,
+                       json={"model_id": _GT, "doc_text": _DOC, "pool": "zzqfp"})
+        check("T33f4 生成池含搜索模型 400", r.status_code == 400 and "生成池不可用" in r.text, r.text[:120])
+        mock_mode["reasoning_gen"] = "ok"
+        gen_state["n"] = 0
+        r = httpx.post(f"{BASE}/admin/reasoning/generate", headers=ADMIN, timeout=15,
+                       json={"model_id": _GT, "doc_text": "x" * 50000, "pool": "zzgen"})
+        check("T33f5 超长文档受理且标记截断",
+              r.status_code == 200 and r.json().get("doc_truncated") is True, r.text[:120])
+        _wait_gen()
+        _gbody = next((b for b in reversed(gen_calls)
+                       if isinstance((b.get("messages") or [{}])[-1].get("content"), str)
+                       and "【上游模型名】" in b["messages"][-1]["content"]), None)
+        _ulen = len(_gbody["messages"][-1]["content"]) if _gbody else -1
+        check("T33f6 上游收到的文档已截断(≤40000+框架)", 0 < _ulen <= 40200, _ulen)
+        mock_mode["reasoning_gen"] = None
+
+        # GET /admin/reasoning 暴露 gen_pool/gen_pools（面板生成弹层下拉数据源）
+        r = httpx.get(f"{BASE}/admin/reasoning", headers=ADMIN, timeout=15)
+        _rd2 = r.json() if r.status_code == 200 else {}
+        check("T33g GET 暴露 gen_pool/gen_pools",
+              isinstance(_rd2.get("gen_pools"), list) and bool(_rd2.get("gen_pool")), None)
+
+        # 收尾：清探测缓存里的 mock-gen-target 条目（避免污染断点续跑缓存；模型删除放到 T37 末尾——T37 兄弟提示还要用它）
+        try:
+            _cp = os.path.join(REPO, "data", "reasoning_probe_cache.json")
+            _cache = json.load(open(_cp, encoding="utf-8"))
+            for k in [k for k in _cache if "mock-gen-target" in k]:
+                _cache.pop(k, None)
+            json.dump(_cache, open(_cp, "w", encoding="utf-8"), indent=1)
+        except Exception:
+            pass
+
+        # ===== T34（v2.19.0）定时备份：9-20 点每小时时间戳多文件 + 30 天自动清理（docs/备份调整方案.md） =====
+        from app.core import scheduler as _sched
+        _bak_dir = pathlib.Path(REPO, "backup", "config")
+        _bak_path = _bak_dir / "config.json.bak"
+        _bak_prev = _bak_path.read_bytes() if _bak_path.exists() else None
+        _before = {p.name for p in _bak_dir.glob("config_*.json")}
+        _bak_mtime0 = _bak_path.stat().st_mtime if _bak_path.exists() else 0
+        time.sleep(1.1)  # 保证 mtime 可比
+        _sched.backup_config()
+        _after1 = {p.name for p in _bak_dir.glob("config_*.json")}
+        check("T34a backup_config生成时间戳多文件", len(_after1 - _before) >= 1, _after1 - _before)
+        check("T34b config.json.bak 最新指针被刷新", _bak_path.stat().st_mtime > _bak_mtime0, None)
+        # 30 天清理：造 mtime=31 天前的假旧备份 + 一份"保留"样本
+        _old = _bak_dir / "config_20200101_000000.json"
+        _old.write_text("{}", encoding="utf-8")
+        _old_ts = time.time() - 31 * 86400
+        os.utime(_old, (_old_ts, _old_ts))
+        _keep = _bak_dir / "config_20990101_000000.json"
+        _keep.write_text("{}", encoding="utf-8")
+        _sched.backup_config()
+        check("T34c 31天前旧备份被清理", not _old.exists(), None)
+        check("T34d 30天内备份保留", _keep.exists(), None)
+        _keep.unlink(missing_ok=True)
+        _src = pathlib.Path(REPO, "app", "core", "scheduler.py").read_text(encoding="utf-8")
+        check("T34e 调度任务在位(hour=9-20/id=config_backup)",
+              'hour="9-20"' in _src and 'id="config_backup"' in _src, None)
+        # 清理测试产物（测试期 config 含 zz* 模型，不留进真实备份目录）+ 还原 bak 指针
+        for p in _bak_dir.glob("config_*.json"):
+            if p.name not in _before:
+                p.unlink(missing_ok=True)
+        if _bak_prev is not None:
+            _bak_path.write_bytes(_bak_prev)
+
+        # ===== T35（v2.19.0）实测校验闸门：解析成功但上游拒绝 → 思考映射失败，config 不动 =====
+        _GTB = "zzbt/gen-verify-bad"
+        mock_mode["reasoning_gen"] = "ok"
+        gen_state["n"] = 0
+        r = httpx.post(f"{BASE}/admin/reasoning/generate", headers=ADMIN, timeout=15,
+                       json={"model_id": _GTB, "doc_text": _DOC, "pool": "zzgen"})
+        check("T35a 校验失败场景受理", r.status_code == 200 and r.json().get("queued") is True, r.text[:120])
+        deadline = time.time() + 30
+        _binfo = {}
+        while time.time() < deadline:
+            _binfo = httpx.get(f"{BASE}/admin/reasoning", headers=ADMIN, timeout=15).json()["models"].get(_GTB, {})
+            if _binfo.get("gen_status") in ("ok", "failed"):
+                break
+            time.sleep(1)
+        check("T35b 校验未通过→思考映射失败(提示换文档)", _binfo.get("gen_status") == "failed"
+              and "实测校验未通过" in str(_binfo.get("gen_fail_reason")), _binfo.get("gen_fail_reason"))
+        _bm = next((m for m in httpx.get(f"{BASE}/admin/models", headers=ADMIN, timeout=15).json()["models"]
+                    if m["id"] == _GTB), {})
+        check("T35c 校验失败不写 config", not _bm.get("reasoning_map"), _bm.get("reasoning_map"))
+        check("T35d 校验请求真实到达坏上游(基线被拒400)", up_count("mock-bad400-gen") >= 1,
+              up_count("mock-bad400-gen"))
+        mock_mode["reasoning_gen"] = None
+
+        # ===== T36（v2.19.0）勾选「支持思考映射」保存后自动探测 =====
+        r = httpx.put(f"{BASE}/admin/models/zzbt/auto-probe", headers=ADMIN, timeout=15,
+                      json={"reasoning_auto": True})
+        check("T36a0 保存受理(auto_probe_started)", r.status_code == 200
+              and r.json().get("auto_probe_started") is True, r.text[:150])
+        _ar = {}
+        deadline = time.time() + 45
+        while time.time() < deadline:
+            _ar = httpx.get(f"{BASE}/admin/reasoning", headers=ADMIN, timeout=15).json()["models"].get("zzbt/auto-probe", {})
+            if _ar.get("probed") and not _ar.get("probe_running"):
+                break
+            time.sleep(2)
+        check("T36a 勾选模型保存后自动探测完成", _ar.get("probed") is True and _ar.get("probe_running") is False,
+              (_ar.get("probed"), _ar.get("probe_running")))
+        r = httpx.put(f"{BASE}/admin/models/zzbt/auto-probe-bad", headers=ADMIN, timeout=15,
+                      json={"reasoning_auto": True})
+        check("T36b0 坏上游保存受理", r.status_code == 200 and r.json().get("auto_probe_started") is True,
+              r.text[:150])
+        _abd = {}
+        deadline = time.time() + 25
+        while time.time() < deadline:
+            _abd = httpx.get(f"{BASE}/admin/reasoning", headers=ADMIN, timeout=15).json()["models"].get("zzbt/auto-probe-bad", {})
+            if _abd.get("probe_failed"):
+                break
+            time.sleep(2)
+        check("T36b 坏上游探测失败→probe_failed 态", _abd.get("probe_failed") is True
+              and bool(_abd.get("probe_fail_detail")), (_abd.get("probe_failed"), _abd.get("probe_fail_detail")))
+        r = httpx.post(f"{BASE}/admin/models", headers=ADMIN, timeout=15, json={
+            "id": "auto-emb", "name": "mock-auto-emb", "provider_id": "zzmock",
+            "modality": "embedding", "is_free": True, "reasoning_auto": True})
+        check("T36c embedding 剥离 reasoning_auto", r.status_code == 200
+              and "reasoning_auto" not in (r.json().get("model") or {}), r.text[:150])
+        httpx.delete(f"{BASE}/admin/models/zzmock/auto-emb", headers=ADMIN, timeout=15)
+
+        # ===== T37（v2.19.0）兄弟提示 + 内置模板 =====
+        _cp = os.path.join(REPO, "data", "reasoning_probe_cache.json")
+        _cache = json.load(open(_cp, encoding="utf-8"))
+        _sib_key = "openai|http://127.0.0.1:8125/v1|mock-sibling-model"
+        _cache[_sib_key] = {"ts": "2026-10-08 12:00:00", "protocol": "openai", "name": "mock-sibling-model",
+                            "source": "probe", "family": "anthropic thinking(type,budget_tokens)",
+                            "suggested": {"off": {"thinking": {"type": "disabled"}},
+                                          "minimal": {"thinking": {"type": "enabled", "budget_tokens": 1024}}},
+                            "calls": [{"fragment": None, "status": 200}]}
+        json.dump(_cache, open(_cp, "w", encoding="utf-8"), indent=1)
+        gen_calls.clear()
+        mock_mode["reasoning_gen"] = "ok"
+        gen_state["n"] = 0
+        r = httpx.post(f"{BASE}/admin/reasoning/generate", headers=ADMIN, timeout=15,
+                       json={"model_id": "zzbt/gen-target", "doc_text": _DOC, "pool": "zzgen"})
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            _si = httpx.get(f"{BASE}/admin/reasoning", headers=ADMIN, timeout=15).json()["models"].get("zzbt/gen-target", {})
+            if _si.get("gen_status") in ("ok", "failed"):
+                break
+            time.sleep(1)
+        _genbody = next((b for b in gen_calls
+                         if isinstance((b.get("messages") or [{}])[-1].get("content"), str)
+                         and "【上游模型名】" in b["messages"][-1]["content"]), None)
+        _utext = _genbody["messages"][-1]["content"] if _genbody else ""
+        check("T37a 兄弟提示注入提示词(同上游实测族)", "同上游其它模型的实测结论" in _utext
+              and "budget_tokens" in _utext, _utext[-200:] if _utext else None)
+        mock_mode["reasoning_gen"] = None
+        r = httpx.get(f"{BASE}/admin/reasoning", headers=ADMIN, timeout=15)
+        _tpl = r.json().get("templates") or []
+        check("T37b 内置模板下发(≥6套且含Anthropic阶梯)", len(_tpl) >= 6
+              and any(t.get("id") == "anthropic_budget" for t in _tpl), [t.get("id") for t in _tpl])
+        check("T37c 面板元素在位(勾选/模板下拉/探测徽章)",
+              all(s in _hf for s in ("f-reasoning-auto", "reasoning-tpl-sel", "applyReasoningTemplate",
+                                     "probe_failed", "probe_running")), None)
+        # 收尾：清本批全部探测缓存条目 + 删除生成目标模型（zzbt 其余模型由 deep_clean 清理）
+        try:
+            _cache = json.load(open(_cp, encoding="utf-8"))
+            for k in [k for k in _cache if any(s in k for s in
+                      ("mock-gen-target", "mock-bad400-gen", "mock-auto-probe", "mock-bad400-autoprobe", "mock-sibling-model"))]:
+                _cache.pop(k, None)
+            json.dump(_cache, open(_cp, "w", encoding="utf-8"), indent=1)
+        except Exception:
+            pass
+        for _mid in ("zzbt/gen-target", "zzbt/gen-verify-bad"):
+            httpx.delete(f"{BASE}/admin/models/" + _mid.replace("/", "/"), headers=ADMIN, timeout=15)
 
     finally:
         try:

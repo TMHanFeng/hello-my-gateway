@@ -5,6 +5,7 @@ import asyncio
 import logging
 import subprocess
 import threading
+import time
 from app.core.config import load_config, save_config
 from app.core import database as db
 from app.core.scheduler import restart_scheduler
@@ -124,6 +125,51 @@ async def get_models(_=Depends(verify_admin)):
 
 _reasoning_probe_inflight: set = set()
 
+# v2.18.0 文档生成思考映射：后台任务在跑的模型 id（前端徽章 ⏳ 生成中 / 轮询依据）
+_reasoning_gen_inflight: set = set()
+
+
+def _gen_status_of(model_id: str, rec: dict | None) -> str | None:
+    """模型级生成状态：running（后台任务进行中）> 缓存里的 llm-doc 结论（ok/failed）> None。"""
+    if model_id in _reasoning_gen_inflight:
+        return "running"
+    if rec and rec.get("source") == "llm-doc":
+        return rec.get("status") or None
+    return None
+
+
+def _maybe_auto_probe(model: dict, providers: list[dict]) -> bool:
+    """v2.19.0：勾选 reasoning_auto 的模型保存后自动探测一次（后台线程，同「重新探测」机制）。
+
+    仅当该上游组合还没有实测结论时才发请求（有缓存=跳过，不烧配额）；
+    探测失败只落缓存结论（面板徽章「🔴 探测失败」提示），绝不影响模型本身使用。"""
+    from app.tools import probe_reasoning
+    if not model.get("reasoning_auto") or model.get("modality") in ("embedding", "rerank"):
+        return False
+    targets = probe_reasoning.build_targets({"providers": providers, "models": [model]})
+    if not targets or targets[0]["protocol"] not in ("openai", "anthropic"):
+        return False
+    t = targets[0]
+    mid = model["id"]
+    if probe_reasoning.load_cache().get(t["key"], {}).get("calls"):
+        return False  # 已有实测结论，跳过
+    if mid in _reasoning_probe_inflight:
+        return False
+    _reasoning_probe_inflight.add(mid)
+    probe_reasoning.register_main_loop(asyncio.get_running_loop())
+
+    def _run():
+        try:
+            probe_reasoning.probe_single(model, providers, force=False)
+            logging.getLogger(__name__).info(f"[思考探测] 模型 {mid} 保存后自动探测完成（结论已写缓存）")
+        except Exception:
+            logging.getLogger(__name__).exception(f"[思考探测] 模型 {mid} 保存后自动探测失败")
+        finally:
+            _reasoning_probe_inflight.discard(mid)
+
+    threading.Thread(target=_run, daemon=True).start()
+    return True
+
 
 def _probe_key_of(m: dict, providers: dict, protocol_default: str = "openai") -> str:
     """与 probe_reasoning 缓存键同源：协议|base_url|上游模型名"""
@@ -170,6 +216,17 @@ async def get_reasoning(_=Depends(verify_admin)):
             "levels_effective": bool(rec.get("levels_effective")),
             "notes": rec.get("notes") or [],
             "suggested": rec.get("suggested") or None,
+            "suggested_source": (rec.get("source") or "probe") if rec else None,
+            "gen_status": _gen_status_of(mid, rec),
+            "gen_time": (rec.get("ts") or None) if rec and rec.get("source") == "llm-doc" else None,
+            "gen_fail_reason": (rec.get("fail_reason") or None) if rec and rec.get("source") == "llm-doc" else None,
+            # v2.19.0 自动探测勾选：探测进行中/失败状态（失败不影响使用，引导改用文档生成）
+            "probe_running": mid in _reasoning_probe_inflight,
+            "probe_failed": bool(rec) and not rec.get("source")
+                            and str(rec.get("default_thinking") or "").startswith("不可用"),
+            "probe_fail_detail": (rec.get("default_thinking") or None) if mid and bool(rec)
+                                 and not rec.get("source")
+                                 and str(rec.get("default_thinking") or "").startswith("不可用") else None,
             "current_map": rmap,
             "configured_levels": [lv for lv in levels if lv in rmap],
             "effective": {lv: _reasoning.resolve_fragment(rmap, lv) for lv in levels},
@@ -178,9 +235,19 @@ async def get_reasoning(_=Depends(verify_admin)):
             "protocol": (providers_by_id.get(m.get("provider_id", "")) or {}).get("protocol") or m.get("provider", "openai"),
             "pools": sorted(p for p, pc in pools_cfg.items() if mid in (pc.get("model_ids") or [])),
         }
+    gen_pool_now = config.get("reasoning_gen_pool") or "mm"
+    try:
+        from app.main import pool as _pool
+        gen_pools = search_summary.summary_candidates(_pool)
+    except Exception:
+        gen_pools = []
+    from app.core import reasoning as _reasoning_mod
     return {
         "default_reasoning_effort": config.get("default_reasoning_effort", "low"),
         "levels": levels,
+        "gen_pool": gen_pool_now,
+        "gen_pools": gen_pools,
+        "templates": _reasoning_mod.REASONING_TEMPLATES,
         "summary": {"models": len(models), "with_map": with_map, "without_map": len(models) - with_map},
         "models": models,
     }
@@ -300,6 +367,152 @@ async def probe_reasoning_api(request: Request, _=Depends(verify_admin)):
     return {"queued": True, "model_id": model_id}
 
 
+# ── v2.18.0→v2.19.0 思考映射「文档生成器」：粘贴官方接入文档 → LLM 解析 → 实测校验 → 通过才生效 ──
+
+def _sibling_hint(combo: dict) -> str:
+    """同 base_url 其它模型组合的实测参数族提示（取 family 非空的最新一条探测结论）。
+
+    修复"同上游兄弟型号已实测出 budget 阶梯，文档生成却只整理出纯开关"的遗漏：
+    文档含糊时 LLM 按实测族补全（关闭写法/档位梯度），冲突时以文档为准。"""
+    from app.tools import probe_reasoning
+    prefix = combo["key"].rsplit("|", 1)[0] + "|"   # 协议|base_url|
+    best = None
+    for k, rec in probe_reasoning.load_cache().items():
+        if k == combo["key"] or not k.startswith(prefix) or not isinstance(rec, dict):
+            continue
+        if not rec.get("family") or not rec.get("suggested"):
+            continue
+        if best is None or str(rec.get("ts") or "") > str(best.get("ts") or ""):
+            best = rec
+    if not best:
+        return ""
+    import json as _json
+    return ("\n\n【同上游其它模型的实测结论（可信参考）】参数族：" + str(best["family"])
+            + "；实测有效映射：" + _json.dumps(best["suggested"], ensure_ascii=False)
+            + "\n若文档无法确定写法细节，优先按该实测族整理（含关闭写法与档位/预算梯度）；文档明确与此冲突时以文档为准。")
+
+
+async def _run_reasoning_generate(model_id: str, combo: dict, doc_text: str, pool_name: str):
+    """后台生成任务（asyncio.create_task，挂主循环——用户关弹窗/关浏览器均不影响）。
+
+    v2.19.0 双闸门流水线：LLM 解析（+坏 JSON 修复一轮）→ **用解析出的映射实测校验**
+    （逐片段真实打上游：接受性/off 有效性/梯度，口径与探测器一致）→ 全部通过才写入
+    config 并热重载；任一环节失败只记结论（徽章「⚠️ 思考映射失败」引导换文档），config 不动。"""
+    from app.main import pool as _pool
+    from app.tools import probe_reasoning, reasoning_gen
+    logger = logging.getLogger(__name__)
+    try:
+        messages = reasoning_gen.build_gen_messages(doc_text, combo["protocol"], combo["name"],
+                                                    hint=_sibling_hint(combo))
+        raw = await reasoning_gen.call_llm(_pool, pool_name, messages)
+        verdict = reasoning_gen.extract_and_validate(raw, combo["protocol"])
+        repaired = False
+        if verdict["status"] == "bad":  # 非空但格式问题 → 带校验错误清单修复一轮（不重发长文档）
+            repaired = True
+            raw2 = await reasoning_gen.call_llm(
+                _pool, pool_name, reasoning_gen.build_repair_messages(raw, verdict["errors"]))
+            verdict = reasoning_gen.extract_and_validate(raw2, combo["protocol"])
+
+        rec = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "protocol": combo["protocol"],
+               "name": combo["name"], "source": "llm-doc", "pool": pool_name,
+               "doc_chars": len(doc_text), "repaired": repaired,
+               "warnings": verdict.get("warnings") or [], "notes": [], "suggested": {}}
+
+        if verdict["status"] == "ok":
+            # 实测校验闸门：阻塞调用走线程池，计费经 register_main_loop 投回主循环
+            vres = await asyncio.to_thread(probe_reasoning.verify_mapping, combo, verdict["map"])
+            rec["verify"] = {"ok": vres["ok"], "errors": vres["errors"][:5],
+                             "lens": vres["lens"], "baseline": vres["baseline"]}
+            if vres["ok"]:
+                rec["status"] = "ok"
+                rec["suggested"] = verdict["map"]
+                rec["family"] = "llm-doc"
+                rec["notes"] = [f"实测校验通过：各档思考字数 {vres['lens']}（基线 {vres['baseline']} 字）"]
+            else:
+                rec["status"] = "failed"
+                rec["fail_reason"] = ("思考映射失败：实测校验未通过（" + "；".join(vres["errors"][:3])
+                                      + "），请提供更完整的文档或改用「重新探测」")
+                rec["notes"] = vres["errors"]
+        elif verdict["status"] == "empty":
+            rec["status"] = "failed"
+            rec["fail_reason"] = "无法提取思考映射信息，请重新提供"
+            rec["notes"] = verdict.get("errors") or []
+        else:
+            rec["status"] = "failed"
+            rec["fail_reason"] = "思考映射失败：" + "；".join(verdict["errors"][:3])
+            rec["notes"] = verdict.get("errors") or []
+
+        cache = probe_reasoning.load_cache()  # 重读：避免覆盖并发探测/生成刚写入的其他组合条目
+        cache[combo["key"]] = rec
+        probe_reasoning.save_cache(cache)
+
+        if rec["status"] != "ok":
+            logger.warning(f"[思考生成] 模型 {model_id} 文档生成失败（{rec.get('fail_reason')}），config 未改动")
+            return
+        # 自动生效：写入该模型 reasoning_map（save_config 自带配置版本链快照）+ 热重载
+        config = load_config()
+        target = next((m for m in config.get("models", []) if m.get("id") == model_id), None)
+        if target is None:
+            raise RuntimeError(f"模型 {model_id} 已不存在，映射未写入")
+        target["reasoning_map"] = verdict["map"]
+        save_config(config)
+        _pool.reload()
+        logger.info(f"[思考生成] 模型 {model_id} 文档生成成功（实测校验通过，{len(verdict['map'])} 档，"
+                    f"修复轮={'有' if repaired else '无'}，池={pool_name}）")
+    except Exception as e:
+        # 兜底：任何异常都落成失败结论，绝不让后台任务无声死掉、徽章永远停在「生成中」
+        try:
+            cache = probe_reasoning.load_cache()
+            cache[combo["key"]] = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                   "protocol": combo["protocol"], "name": combo["name"],
+                                   "source": "llm-doc", "pool": pool_name, "status": "failed",
+                                   "fail_reason": f"思考映射失败：{type(e).__name__}: {str(e)[:150]}",
+                                   "notes": [], "suggested": {}}
+            probe_reasoning.save_cache(cache)
+        except Exception:
+            pass
+        logger.exception(f"[思考生成] 模型 {model_id} 后台生成异常")
+    finally:
+        _reasoning_gen_inflight.discard(model_id)
+
+
+@router.post("/reasoning/generate")
+async def generate_reasoning_map(request: Request, _=Depends(verify_admin)):
+    """文档生成思考映射（后台执行）：提交后立即返回 queued，关闭窗口/浏览器不影响。"""
+    from app.main import pool as _pool
+    from app.tools import probe_reasoning, reasoning_gen
+    body = await request.json()
+    model_id = (body.get("model_id") or "").strip()
+    if not model_id:
+        raise HTTPException(status_code=400, detail="Missing field: model_id")
+    doc_text = str(body.get("doc_text") or "").strip()
+    if not doc_text:
+        raise HTTPException(status_code=400, detail="请先粘贴模型接入文档")
+    config = load_config()
+    model = next((m for m in config.get("models", []) if m.get("id") == model_id), None)
+    if not model:
+        raise HTTPException(status_code=404, detail=f"模型 '{model_id}' 不存在")
+    if model.get("modality") in ("embedding", "rerank"):
+        raise HTTPException(status_code=400, detail="embedding/rerank 模型不参与思考控制")
+    pool_name = (body.get("pool") or "").strip() or (config.get("reasoning_gen_pool") or "mm")
+    why = search_summary.pool_ineligible_reason(_pool, pool_name)
+    if why:
+        raise HTTPException(status_code=400, detail=f"生成池不可用：{why}")
+    targets = probe_reasoning.build_targets({"providers": config.get("providers", []), "models": [model]})
+    if not targets:
+        raise HTTPException(status_code=400, detail="模型缺少连接信息（base_url/api_key），无法生成")
+    combo = targets[0]
+    if combo["protocol"] not in reasoning_gen.SUPPORTED_PROTOCOLS:
+        raise HTTPException(status_code=400, detail=f"协议 '{combo['protocol']}' 无思考参数可言，不支持文档生成")
+    if model_id in _reasoning_gen_inflight:
+        raise HTTPException(status_code=409, detail="该模型的文档生成已在进行中")
+    truncated = len(doc_text) > reasoning_gen.DOC_MAX_CHARS
+    _reasoning_gen_inflight.add(model_id)
+    probe_reasoning.register_main_loop(asyncio.get_running_loop())  # 实测校验线程的用量记账投回主循环
+    asyncio.create_task(_run_reasoning_generate(model_id, combo, doc_text[:reasoning_gen.DOC_MAX_CHARS], pool_name))
+    return {"queued": True, "model_id": model_id, "pool": pool_name, "doc_truncated": truncated}
+
+
 @router.post("/models")
 async def add_model(request: Request, _=Depends(verify_admin)):
     body = await request.json()
@@ -351,6 +564,8 @@ async def add_model(request: Request, _=Depends(verify_admin)):
         "json_output": bool(body.get("json_output", False)),
         "extra_params": body.get("extra_params") or {},
         "reasoning_map": body.get("reasoning_map") or {},
+        # v2.19.0 支持思考映射·保存后自动探测（首次无缓存时后台实测一次；失败不影响使用）
+        "reasoning_auto": bool(body.get("reasoning_auto", False)),
         "smart_estimate": bool(body.get("smart_estimate", False)),
         "no_stream_options": bool(body.get("no_stream_options", False)),
         # 缓存计费统计：勾选后按小时桶记录缓存命中/未命中/输出 token（价格在用量统计「预估费用」弹窗配置）
@@ -403,16 +618,21 @@ async def add_model(request: Request, _=Depends(verify_admin)):
         entry.pop("summary_pool", None)
         entry.pop("summary_length", None)
 
+    # embedding/rerank 不参与思考控制：剥离映射与自动探测勾选（同 update_model 剥离逻辑）
+    if entry.get("modality") in ("embedding", "rerank"):
+        entry.pop("reasoning_map", None)
+        entry.pop("reasoning_auto", None)
+
     models.append(entry)
     config["models"] = models
     save_config(config)
     restart_scheduler()
 
-    # v2.15.3 起新增模型不再自动探测思考档位（含缓存自动套用）：
-    # 探测只在面板「重新探测」按钮人工触发（POST /admin/reasoning/probe），结论只进缓存、
-    # reasoning_map 是否采用仍由用户在编辑框决定（🧠 探测条可一键填入）。
+    # v2.15.3 起新增模型默认不再自动探测；v2.19.0 勾选「支持思考映射」的模型例外——
+    # 保存后后台实测一次（无缓存记录才发请求），失败只落缓存结论（徽章提示），不影响使用
+    auto_probe_started = _maybe_auto_probe(entry, providers)
 
-    return {"ok": True, "model": entry}
+    return {"ok": True, "model": entry, "auto_probe_started": auto_probe_started}
 
 
 @router.get("/model/{model_id:path}/load")
@@ -569,6 +789,8 @@ async def update_model(model_id: str, request: Request, _=Depends(verify_admin))
             value = bool(value)
         if key == "headroom":
             value = bool(value)
+        if key == "reasoning_auto":
+            value = bool(value)
         if key == "timeout_seconds":
             value = None if value in (None, "") else int(value)
         # v2.15.0 cost_peak 浅合并：模型编辑表单只提交 windows（闲时判定与缓存计费高峰期同源互通），
@@ -588,6 +810,7 @@ async def update_model(model_id: str, request: Request, _=Depends(verify_admin))
     # embedding/rerank 模型不参与思考控制：显式剥离映射，避免残留
     if models[idx].get("modality") in ("embedding", "rerank"):
         models[idx].pop("reasoning_map", None)
+        models[idx].pop("reasoning_auto", None)
         models[idx].pop("smart_estimate", None)
         models[idx].pop("headroom", None)  # 压缩只对聊天出站 messages 有意义
 
@@ -603,7 +826,9 @@ async def update_model(model_id: str, request: Request, _=Depends(verify_admin))
     config["models"] = models
     save_config(config)
     restart_scheduler()
-    return {"ok": True, "model": models[idx]}
+    # v2.19.0 勾选「支持思考映射」的模型保存后自动探测（无缓存记录才发请求）
+    auto_probe_started = _maybe_auto_probe(models[idx], config.get("providers", []))
+    return {"ok": True, "model": models[idx], "auto_probe_started": auto_probe_started}
 
 
 @router.delete("/models/{model_id:path}")

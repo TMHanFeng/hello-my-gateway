@@ -1,15 +1,21 @@
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
+from datetime import datetime
 from pathlib import Path
 from shutil import copyfile
 import logging
+import time
 from app.core import database as db
 from app.core.config import load_config, CONFIG_BAK_PATH
+from app.core.paths import CONFIG_BAK_DIR
 
 logger = logging.getLogger(__name__)
 
 scheduler = AsyncIOScheduler()
+
+# v2.19.0 定时备份保留 30 天（9-20 点每小时一次，超期自动清理；方案见 docs/备份调整方案.md）
+CONFIG_BACKUP_MAX_AGE = 30 * 86400
 
 
 async def db_maintenance():
@@ -95,11 +101,20 @@ BACKUP_PATH = CONFIG_BAK_PATH
 
 
 def backup_config():
-    """每日备份 config.json -> config.json.bak（覆盖旧备份）。"""
+    """9-20 点每小时备份 config.json -> backup/config/config_<时间戳>.json（互不覆盖），
+    30 天前的旧备份自动清理；同时刷新 config.json.bak 作为「最新版」指针。
+    清理只匹配 config_*.json，不动 .bak_xxx 工具类备份；异常只记日志不阻塞调度。"""
     try:
         if CONFIG_PATH.exists():
-            copyfile(CONFIG_PATH, BACKUP_PATH)
-            logger.info(f"[BACKUP] config.json 已备份至 {BACKUP_PATH}")
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            dest = CONFIG_BAK_DIR / f"config_{stamp}.json"
+            copyfile(CONFIG_PATH, dest)
+            copyfile(CONFIG_PATH, CONFIG_BAK_PATH)  # 最新版指针（兼容现状，永不累积）
+            cutoff = time.time() - CONFIG_BACKUP_MAX_AGE
+            for f in CONFIG_BAK_DIR.glob("config_*.json"):
+                if f.stat().st_mtime < cutoff:
+                    f.unlink(missing_ok=True)
+            logger.info(f"[BACKUP] config.json 已备份至 {dest}")
     except Exception as e:
         logger.error(f"[BACKUP-FAIL] 备份失败: {e}")
 
@@ -138,8 +153,8 @@ def _add_jobs():
 
     scheduler.add_job(
         backup_config,
-        CronTrigger(hour=14, minute=0, timezone="Asia/Shanghai"),
-        id="daily_config_backup",
+        CronTrigger(hour="9-20", minute=0, timezone="Asia/Shanghai"),
+        id="config_backup",
         replace_existing=True,
     )
     scheduler.add_job(

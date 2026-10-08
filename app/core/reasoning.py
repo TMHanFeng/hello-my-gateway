@@ -156,3 +156,30 @@ class ThinkTagSplitter:
                 content += self._buf
                 self._buf = ""
         return rc, content
+
+
+# v2.19.0 内置思考映射模板：对齐探测器扫描的参数族（面板「📋 模板」下拉一键填入，填后可手改）。
+# 预算阶梯与探测口径一致（ANTHROPIC_BUDGETS = 1024/4096/10240/20480/32768）。
+_T = lambda frag: {lv: frag for lv in ("minimal", "low", "medium", "high", "max")}
+REASONING_TEMPLATES = [
+    {"id": "openai_effort", "label": "OpenAI 兼容 · 扁平档位 reasoning_effort（无 off，不可关时用）",
+     "map": {lv: {"reasoning_effort": lv} for lv in ("minimal", "low", "medium", "high", "max")}},
+    {"id": "openai_nested", "label": "OpenAI 兼容 · 嵌套 reasoning{effort}（off=enabled:false）",
+     "map": {"off": {"reasoning": {"enabled": False}},
+             **{lv: {"reasoning": {"effort": lv}} for lv in ("minimal", "low", "medium", "high", "max")}}},
+    {"id": "thinking_switch", "label": "thinking{type} 纯开关（无梯度，五档同片段）",
+     "map": {"off": {"thinking": {"type": "disabled"}}, **_T({"thinking": {"type": "enabled"}})}},
+    {"id": "enable_thinking", "label": "DeepSeek/Qwen · enable_thinking 布尔",
+     "map": {"off": {"enable_thinking": False}, **_T({"enable_thinking": True})}},
+    {"id": "anthropic_budget", "label": "Anthropic · thinking(type,budget_tokens) 预算阶梯",
+     "map": {"off": {"thinking": {"type": "disabled"}},
+             "minimal": {"thinking": {"type": "enabled", "budget_tokens": 1024}},
+             "low": {"thinking": {"type": "enabled", "budget_tokens": 4096}},
+             "medium": {"thinking": {"type": "enabled", "budget_tokens": 10240}},
+             "high": {"thinking": {"type": "enabled", "budget_tokens": 20480}},
+             "max": {"thinking": {"type": "enabled", "budget_tokens": 32768}}}},
+    {"id": "vllm_qwen", "label": "本地 vLLM · Qwen chat_template_kwargs（off~high 关，max 开）",
+     "map": {**{lv: {"chat_template_kwargs": {"enable_thinking": False}}
+                for lv in ("off", "minimal", "low", "medium", "high")},
+             "max": {"chat_template_kwargs": {"enable_thinking": True}}}},
+]

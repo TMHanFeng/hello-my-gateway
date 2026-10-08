@@ -29,7 +29,7 @@ DEV_PID_PATH = DATA_DIR / "dev8651.pid"         # 8651 开发实例 pid（script
 
 # 备份统一归档（仓库根 backup/）：按类型分目录，代码写入备份一律经这里的常量
 BACKUP_DIR = PROJECT_ROOT / "backup"
-CONFIG_BAK_PATH = BACKUP_DIR / "config" / "config.json.bak"                 # scheduler 每日备份
+CONFIG_BAK_PATH = BACKUP_DIR / "config" / "config.json.bak"                 # scheduler 9-20 点每小时备份 + 最新版指针
 CONFIG_BAK_DIR = BACKUP_DIR / "config"                                      # 工具类带后缀备份（.bak_xxx）
 CONFIG_HISTORY_DIR = BACKUP_DIR / "config_history"                          # v2.17.0 配置版本链（save_config 每次落盘前快照，720 份/30 天）
 DB_BAK_DIR = BACKUP_DIR / "db"                                              # 数据库快照备份

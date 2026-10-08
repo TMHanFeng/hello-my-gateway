@@ -1162,13 +1162,28 @@ select { max-width: 100%; }
         <label class="opt" style="position:relative;padding-right:36px"><input type="checkbox" name="cost_enabled" id="f-cost-enabled"><span><b>缓存 Token 计费统计</b>记录该模型调用的缓存命中 / 未命中 / 输出 token，用量统计卡片出现「预估费用」入口，可自定义三者价格与高峰期时段</span><button type="button" class="cost-gear" title="直接打开设置与计费界面：配置单价与高峰期分段计价" onclick="openCostSettings(event)">⚙</button></label>
       </div>
       <div id="smart-live" class="hidden" style="font-size:12px;color:var(--muted);margin-bottom:13px;line-height:1.6"></div>
-      <div class="fg" id="reasoning-map-fg"><label>思考映射 reasoning_map（JSON，可选）：统一档位 off/minimal/low/medium/high/max → 透传上游的请求体片段；留空 = 不注入（embedding/rerank 模型不适用）</label><textarea name="reasoning_map" rows="5" placeholder='{"off": {"thinking": {"type": "disabled"}}, "medium": {"thinking": {"type": "enabled"}}, "max": {"thinking": {"type": "enabled"}}}'></textarea><div id="reasoning-probe-strip" style="margin-top:6px"></div></div>
+      <div class="fg" id="reasoning-map-fg"><label>思考映射 reasoning_map（JSON，可选）：统一档位 off/minimal/low/medium/high/max → 透传上游的请求体片段；留空 = 不注入（embedding/rerank 模型不适用）</label><textarea name="reasoning_map" rows="5" placeholder='{"off": {"thinking": {"type": "disabled"}}, "medium": {"thinking": {"type": "enabled"}}, "max": {"thinking": {"type": "enabled"}}}'></textarea><label class="opt" style="margin-top:8px"><input type="checkbox" name="reasoning_auto" id="f-reasoning-auto"><span><b>支持思考映射 · 保存后自动探测</b>首次保存后台实测一次该上游的思考参数写法（少量小额请求，已有实测结论则跳过）；探测失败不影响使用，可再用「🤖 文档生成」</span></label><div id="reasoning-probe-strip" style="margin-top:6px"></div></div>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="m-test-btn" onclick="testConnectivity()">🔌 测试连接</button>
         <button type="button" class="btn btn-ghost" onclick="closeModal('overlay-model')">取消</button>
         <button type="submit" class="btn btn-amber" id="model-submit-btn">添加</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- ════════ 模态：思考映射文档生成（v2.18.0） ════════ -->
+<div class="overlay" id="overlay-reasongen">
+  <div class="modal">
+    <h3>🤖 文档生成思考映射</h3>
+    <div class="hint" style="margin-bottom:10px;line-height:1.7">把该模型<b>官方接入文档</b>中与思考/推理参数相关的全文粘贴到下面，网关调用一次 LLM 解析成统一六档映射，校验通过后<b>自动保存并立即生效</b>。生成在后台执行，提交后可关闭本窗口甚至浏览器。</div>
+    <div class="fg"><label>生成用模型池（调一次 LLM 的执行者）</label><select id="rg-pool"></select></div>
+    <div class="fg"><label>接入文档全文</label><textarea id="rg-doc" rows="14" placeholder="粘贴官方文档中关于 thinking / reasoning / 思维链 参数的说明文字…" oninput="document.getElementById('rg-doc-count').textContent = this.value.length + ' 字符' + (this.value.length > 40000 ? '（超出 40000 将截断）' : '')"></textarea><div class="hint" id="rg-doc-count"></div></div>
+    <div id="rg-status" class="hint" style="margin-top:4px"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" onclick="closeModal('overlay-reasongen')">关闭</button>
+      <button type="button" class="btn btn-amber" id="rg-submit" onclick="submitReasonGen()">开始生成</button>
+    </div>
   </div>
 </div>
 
@@ -1528,7 +1543,7 @@ function setInnerIfChanged(el, html) {  // 内容未变则零 DOM 写入：切�
 }
 
 async function loadModels() {
-  const [mdata, provdata] = await Promise.all([api('/admin/models'), api('/admin/providers')]);
+  const [mdata, provdata] = await Promise.all([api('/admin/models'), api('/admin/providers'), fetchReasoningInfo(true)]);
   if (!mdata || !provdata) return;
   providerLookup = {};
   provdata.providers.forEach(p => providerLookup[p.id] = p);
@@ -1643,7 +1658,7 @@ function modelRowHTML(m, i, animate = true) {
       ${modBadge(m)}
       ${m.json_output && m.modality !== 'embedding' && m.modality !== 'rerank' ? '<span class="badge b-json" title="支持 response_format JSON 格式输出">JSON</span>' : ''}
       ${typeBadge(m)}
-      ${m.reasoning_map && Object.keys(m.reasoning_map).length ? '<span class="badge b-5h" style="cursor:pointer" title="点击打开编辑，查看思考参数探测结论" onclick="editModel(\'' + esc(m.id).replace(/'/g, "\\'") + '\')">思考映射</span>' : ''}
+      ${reasonBadge(m)}
       ${m.smart_estimate ? '<span class="badge b-5h">智能超时</span>' : ''}
       ${latTag(m.id)}
     </div>
@@ -1653,6 +1668,25 @@ function modelRowHTML(m, i, animate = true) {
       <button class="btn btn-red btn-sm" onclick="delModel('${esc(m.id).replace(/'/g, "\\'")}')">删除</button>
     </div>
   </div>`;
+}
+
+/* v2.19.0 思考映射多态徽章：⏳ 生成中/探测中 → 🧠 思考映射（已生效）→ ⚠️ 思考映射失败 / 🔴 探测失败（tooltip 带原因） */
+function reasonBadge(m) {
+  const rec = reasoningInfo && reasoningInfo.models ? reasoningInfo.models[m.id] : null;
+  const clk = " onclick=\"editModel('" + esc(m.id).replace(/'/g, "\\'") + "')\"";
+  if (rec && rec.gen_status === 'running')
+    return '<span class="badge" style="background:rgba(255,149,0,.14);color:#c77800" title="正在根据接入文档生成思考映射（后台执行，与文档生成窗口是否关闭无关）">⏳ 生成中</span>';
+  if (rec && rec.probe_running)
+    return '<span class="badge" style="background:rgba(255,149,0,.14);color:#c77800" title="保存后自动探测思考参数进行中（后台执行，少量小额请求）">⏳ 探测中</span>';
+  if (m.reasoning_map && Object.keys(m.reasoning_map).length)
+    return '<span class="badge b-5h" style="cursor:pointer"' + clk + '>思考映射</span>';
+  if (rec && rec.gen_status === 'failed')
+    return '<span class="badge" style="background:rgba(192,57,43,.12);color:#c0392b;cursor:pointer" title="'
+      + esc(rec.gen_fail_reason || '思考映射失败') + '（点击打开编辑重新提供文档；模型调用不受影响）"' + clk + '>⚠️ 思考映射失败</span>';
+  if (rec && rec.probe_failed)
+    return '<span class="badge" style="background:rgba(192,57,43,.12);color:#c0392b;cursor:pointer" title="'
+      + esc(rec.probe_fail_detail || '探测失败') + '（点击打开编辑，可重试探测或改用「🤖 文档生成」；模型调用不受影响）"' + clk + '>🔴 探测失败</span>';
+  return '';
 }
 
 async function speedOne(id) {
@@ -2086,6 +2120,7 @@ async function editModel(id) {
   f.tpm_limit.value = m.tpm_limit || 0; f.context_window.value = m.context_window || 0;
   f.timeout_seconds.value = (m.timeout_seconds == null ? 120 : m.timeout_seconds);
   const _se = document.getElementById('f-smart-estimate'); if (_se) _se.checked = !!m.smart_estimate;
+  const _ra = document.getElementById('f-reasoning-auto'); if (_ra) _ra.checked = !!m.reasoning_auto;
   const _nso = document.getElementById('f-nso'); if (_nso) _nso.checked = !!m.no_stream_options;
   const _hr = document.getElementById('f-headroom'); if (_hr) _hr.checked = !!m.headroom;
   const _ce = document.getElementById('f-cost-enabled'); if (_ce) _ce.checked = !!m.cost_enabled;
@@ -2127,6 +2162,7 @@ async function submitModel(e) {
   body.is_free = body.is_free === 'true';
   body.json_output = document.getElementById('f-json-output') ? document.getElementById('f-json-output').checked : false;
   body.smart_estimate = document.getElementById('f-smart-estimate') ? document.getElementById('f-smart-estimate').checked : false;
+  body.reasoning_auto = document.getElementById('f-reasoning-auto') ? document.getElementById('f-reasoning-auto').checked : false;
   body.no_stream_options = document.getElementById('f-nso') ? document.getElementById('f-nso').checked : false;
   body.cost_enabled = document.getElementById('f-cost-enabled') ? document.getElementById('f-cost-enabled').checked : false;
   body.headroom = hrMasterEnabled ? (document.getElementById('f-headroom') ? document.getElementById('f-headroom').checked : false) : hrSavedValue;   // 插件停用：保留原标记，不抹除
@@ -2188,6 +2224,8 @@ async function renderReasoningStrip(modelId, opts = {}) {
       + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px">'
       + '<button type="button" class="btn btn-ghost btn-sm" id="reasoning-fill-btn" onclick="fillReasoningSuggestion()">📥 填入建议</button>'
       + '<button type="button" class="btn btn-ghost btn-sm" id="reasoning-probe-btn" onclick="reprobeReasoning()">🔄 重新探测</button>'
+      + '<button type="button" class="btn btn-ghost btn-sm" onclick="openReasonGen()" title="粘贴官方接入文档，后台调一次 LLM 生成六档映射，实测校验通过自动保存生效">🤖 文档生成</button>'
+      + '<select id="reasoning-tpl-sel" class="btn btn-ghost btn-sm" style="max-width:240px;padding:4px 6px" onchange="applyReasoningTemplate(this)"><option value="">📋 模板…</option></select>'
       + '<button type="button" class="btn btn-ghost btn-sm" onclick="renderReasoningStrip(editingId, {force:true})" title="重新拉取探测结论（纯本地缓存，不发上游请求）">⟳</button>'
       + '<span id="reasoning-probe-status" class="hint"></span></div>';
     strip.dataset.built = '1';
@@ -2200,13 +2238,32 @@ async function renderReasoningStrip(modelId, opts = {}) {
   if (!txt) return;
   const statusEl = document.getElementById('reasoning-probe-status');
   if (statusEl) statusEl.textContent = '';  // 清掉上一次弹窗残留的状态文案
+  // 模板下拉：一次性填充（内置模板随 /admin/reasoning 下发，单数据源）
+  const tplSel = document.getElementById('reasoning-tpl-sel');
+  if (tplSel && tplSel.options.length <= 1 && info && Array.isArray(info.templates)) {
+    info.templates.forEach(t => {
+      const o = document.createElement('option');
+      o.value = t.id; o.textContent = '📋 ' + t.label;
+      tplSel.appendChild(o);
+    });
+  }
   const rec = info ? info.models[modelId] : undefined;
   if (!info) txt.textContent = '🧠 探测结论加载失败';
-  else if (!rec || !rec.probed) txt.innerHTML = '🧠 探测结论：<b>未探测</b>（点「🔄 重新探测」实测该云端模型支持的思考参数写法）';
+  else if (rec && rec.gen_status === 'running')
+    txt.innerHTML = '⏳ 文档生成思考映射进行中（LLM 解析 → 实测校验，后台执行；关闭本窗口不影响，完成后列表徽章自动更新）';
+  else if (rec && rec.gen_status === 'failed')
+    txt.innerHTML = '⚠️ <span style="color:#c0392b">' + esc(rec.gen_fail_reason || '思考映射失败') + '</span>'
+      + '（点「🤖 文档生成」重新提供文档，或「🔄 重新探测」实测；模型调用不受影响，仅无思考控制）';
+  else if (rec && rec.probe_running)
+    txt.innerHTML = '⏳ 保存后自动探测进行中（后台实测该上游的思考参数写法，少量小额请求）…';
+  else if (rec && rec.probe_failed)
+    txt.innerHTML = '🔴 探测失败：<span style="color:#c0392b">' + esc(rec.probe_fail_detail || '不可用') + '</span>'
+      + '（可「🔄 重新探测」重试，或「🤖 文档生成」按官方文档生成；模型调用不受影响）';
+  else if (!rec || !rec.probed) txt.innerHTML = '🧠 探测结论：<b>未探测</b>（点「🔄 重新探测」实测该云端模型支持的思考参数写法，或点「🤖 文档生成」按官方文档一键生成）';
   else if (rec.default_thinking && String(rec.default_thinking).indexOf('不可用') === 0)
     txt.innerHTML = '🧠 探测结论：<span style="color:#c0392b">' + esc(rec.default_thinking) + '</span>（可点「🔄 重新探测」重试）';
   else {
-    const bits = ['🧠 探测于 ' + esc((rec.probe_time || '').slice(0, 10) || '?')];
+    const bits = [(rec.suggested_source === 'llm-doc' ? '🤖 文档生成于 ' : '🧠 探测于 ') + esc((rec.probe_time || '').slice(0, 10) || '?')];
     bits.push(rec.param_family ? '参数族 <b>' + esc(rec.param_family) + '</b>' : '不支持思考控制');
     bits.push('默认思考' + esc(rec.default_thinking || '?'));
     bits.push(rec.levels_effective ? '六档梯度有效' : '仅开/关两档');
@@ -2241,6 +2298,23 @@ function fillReasoningSuggestion() {
   const status = document.getElementById('reasoning-probe-status');
   if (status) status.textContent = '已填入探测建议，可继续修改后保存';
 }
+/* v2.19.0 内置模板一键填入（单数据源 /admin/reasoning templates；填后可手改再保存） */
+function applyReasoningTemplate(sel) {
+  const tid = sel.value;
+  sel.value = '';
+  if (!tid) return;
+  const t = ((reasoningInfo || {}).templates || []).find(x => x.id === tid);
+  if (!t) { toast('模板不存在', true); return; }
+  const f = document.getElementById('mform');
+  if (!f || !f.reasoning_map) return;
+  const cur = f.reasoning_map.value.trim();
+  const sug = JSON.stringify(t.map, null, 2);
+  if (cur && cur !== sug && !confirm('将覆盖当前已填的思考映射，继续？')) return;
+  f.reasoning_map.value = sug;
+  reasoningTouched = true;
+  const status = document.getElementById('reasoning-probe-status');
+  if (status) status.textContent = '已填入模板「' + t.label + '」，可继续修改后保存';
+}
 async function reprobeReasoning() {
   if (!editingId) return;
   const btn = document.getElementById('reasoning-probe-btn');
@@ -2252,6 +2326,48 @@ async function reprobeReasoning() {
   if (!r) { if (status) status.textContent = ''; return; }
   if (status) status.textContent = '重测已开始，完成后点「⟳」刷新结论';
   toast('后台重测已开始');
+}
+/* ═══════════ v2.18.0 思考映射「文档生成」：粘贴接入文档 → 后台调一次 LLM → 自动生效 ═══════════ */
+async function openReasonGen() {
+  if (!editingId) return;
+  const info = await fetchReasoningInfo(true);
+  const sel = document.getElementById('rg-pool');
+  const pools = (info && info.gen_pools && info.gen_pools.length) ? info.gen_pools : ['mm'];
+  const cur = (info && info.gen_pool) || 'mm';
+  sel.innerHTML = pools.map(p => '<option value="' + esc(p) + '"' + (p === cur ? ' selected' : '') + '>' + esc(p) + '</option>').join('');
+  document.getElementById('rg-doc').value = '';
+  document.getElementById('rg-doc-count').textContent = '';
+  document.getElementById('rg-status').textContent = '';
+  document.getElementById('overlay-reasongen').classList.add('show');
+}
+async function submitReasonGen() {
+  if (!editingId) return;
+  const doc = document.getElementById('rg-doc').value;
+  if (!doc.trim()) { toast('请先粘贴接入文档全文', true); return; }
+  const btn = document.getElementById('rg-submit');
+  if (btn) { btn.disabled = true; btn.textContent = '提交中…'; }
+  const r = await api('/admin/reasoning/generate', { method: 'POST', body: JSON.stringify({ model_id: editingId, doc_text: doc, pool: document.getElementById('rg-pool').value }) });
+  if (btn) { btn.disabled = false; btn.textContent = '开始生成'; }
+  if (!r) return;
+  closeModal('overlay-reasongen');
+  toast('后台生成已开始，可关闭本窗口甚至浏览器；完成后列表徽章自动更新');
+  startGenPolling(editingId);
+}
+let genPollTimer = null;
+function startGenPolling(watchId) {
+  if (genPollTimer) return;  // 已有轮询在跑（它会刷新所有模型的生成状态）
+  const tick = async () => {
+    await loadModels();  // 内部已强制刷新 /admin/reasoning 并重渲染列表徽章
+    const models = (reasoningInfo && reasoningInfo.models) || {};
+    const anyRunning = Object.values(models).some(r => r.gen_status === 'running');
+    if (anyRunning) { genPollTimer = setTimeout(tick, 4000); return; }
+    genPollTimer = null;
+    const rec = watchId ? models[watchId] : null;
+    if (rec && rec.gen_status === 'ok') toast('✅ 思考映射生成成功，已保存生效');
+    else if (rec && rec.gen_status === 'failed') toast('⚠️ ' + (rec.gen_fail_reason || '思考映射失败'), true);
+    if (editingId) renderReasoningStrip(editingId, { force: true });
+  };
+  genPollTimer = setTimeout(tick, 3000);
 }
 async function delModel(id) {
   if (!confirm('确定删除模型 "' + id + '" 吗？将同时从所有池中移除。')) return;

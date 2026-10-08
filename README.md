@@ -90,7 +90,7 @@ data/ 运行时数据（gateway.db、探测缓存、dev pid），与代码隔离
 
 | 🧠 统一思考控制 | 🧪 计费回归安全网 | 📐 智能估算超时 |
 |:---|:---|:---|
-| `reasoning_effort` 六档 → 按模型 `reasoning_map` 换算上游思考参数；思考内容统一回传 `reasoning_content` / `thinking` | 218 断言计费回归套件（`test_billing_regression.py`）：流式/非流式/一次性/RPM 触顶/安全阀/并发入账零丢失，任何改动先跑套件再上线 | `smart_estimate` 模型按 token 量动态计算超时（吞吐 EMA 校准），样本不足自动回退固定值 |
+| `reasoning_effort` 六档 → 按模型 `reasoning_map` 换算上游思考参数（🤖 文档生成=LLM 解析+实测校验双闸门、🔄 实测探测、📋 内置模板三通道，勾选「支持思考映射」保存后自动探测；保留键硬校验防幻觉）；思考内容统一回传 `reasoning_content` / `thinking` | 295 断言计费回归套件（`test_billing_regression.py`）：流式/非流式/一次性/RPM 触顶/安全阀/并发入账零丢失，任何改动先跑套件再上线 | `smart_estimate` 模型按 token 量动态计算超时（吞吐 EMA 校准），样本不足自动回退固定值 |
 
 | 📡 Embedding / Rerank | 🔑 用户密钥管理 | 📄 JSON 输出路由 |
 |:---|:---|:---|
@@ -171,7 +171,7 @@ python -m app.main
 >
 > 💡 **Ubuntu / Linux**：`python3 -m venv venv && source venv/bin/activate && pip install -r requirements.txt && python3 -m app.main`，或直接 `./start_gateway.sh`（自动选 venv/系统解释器；停止 `./stop_gateway.sh`）。代码本身跨平台：运行时目录（data/ logs/ backup/）首次启动自动创建，路径处理与日志滚动均适配 POSIX 文件系统。回归套件同样可在 Linux 运行：`python tests/test_billing_regression.py`。
 >
-> 🧪 **改动计费相关代码后**：`python tests/test_billing_regression.py` 运行 218 断言计费回归套件（自动在 8651 起隔离实例 + mock 上游，不触碰生产端口），全绿再上线。
+> 🧪 **改动计费相关代码后**：`python tests/test_billing_regression.py` 运行 295 断言计费回归套件（自动在 8651 起隔离实例 + mock 上游，不触碰生产端口），全绿再上线。
 
 ---
 
@@ -183,7 +183,7 @@ python -m app.main
 
 ```bat
 :: 文件：%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\model_gateway_autostart.vbs
-CreateObject("Wscript.Shell").Run "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""D:\AIcoding\hello-my-gateway\scripts\start_gateway.ps1""", 0, False
+CreateObject("Wscript.Shell").Run "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""D:\AIcoding\hellonew\scripts\start_gateway.ps1""", 0, False
 ```
 
 删除该 .vbs 即取消自启。
@@ -191,15 +191,17 @@ CreateObject("Wscript.Shell").Run "powershell.exe -NoProfile -WindowStyle Hidden
 **方式二**：注册表 Run 键（效果等同）：
 
 ```bat
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v ModelGateway /t REG_SZ /d "powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\AIcoding\hello-my-gateway\scripts\start_gateway.ps1" /f
+reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v ModelGateway /t REG_SZ /d "powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\AIcoding\hellonew\scripts\start_gateway.ps1" /f
 ```
 
 手动重启：先双击 `stop_gateway.cmd`（或运行 scripts 下的 stop_gateway.ps1），再双击 `start_gateway.cmd` 即可。
 
+> ⚠️ 旧目录 `D:\AIcoding\model-gateway`、`D:\AIcoding\hello-my-gateway` 已转为存档，**勿运行其中的 `stop_gateway.ps1`**——它按端口无条件杀进程（无身份核验），会误杀本仓库的 8650 实例。
+
 ## 📂 项目结构
 
 ```
-hello-my-gateway/
+hellonew/
 ├── app/                          # 全部源码（v2.14.0 起按功能分层）
 │   ├── main.py                   # FastAPI 入口，对外 API 路由
 │   ├── core/                     # 基础设施：config/database/keyauth/models/paths/reasoning/scheduler
@@ -219,7 +221,7 @@ hello-my-gateway/
 │   ├── index.html                # 传统管理后台（/admin）
 │   └── hfadmin.html              # 科技感管理面板（/hfadmin）
 ├── tests/
-│   └── test_billing_regression.py # 计费回归套件（218 断言，隔离实例 + mock 上游）
+│   └── test_billing_regression.py # 计费回归套件（295 断言，隔离实例 + mock 上游）
 ├── start_gateway.cmd             # Windows 启动入口（自动选解释器，幂等）
 ├── stop_gateway.cmd              # 停止入口（身份核验，只停本仓库网关）
 ├── start_gateway.sh              # Linux/macOS 启动入口（语义同 .cmd：选解释器 + 已运行自检）
@@ -643,6 +645,12 @@ SQLite（`gateway.db`）持久化以下表：
 ## 📜 版本
 
 ### 最新
+
+**`v2.19.0`** — **生成实测校验双闸门 + 保存自动探测 + 内置模板 + 兄弟提示 + 定时备份改造**：①**文档生成升级为双闸门流水线**（v2.18.0 的"解析通过即生效"升级）：LLM 解析（坏 JSON 自动修复一轮）→ **用解析出的映射实测校验**——逐去重片段真实打上游（必须 200）、off 档须真实压掉思考、档位片段互不相同时须有实测梯度（口径与探测器一致，消耗按模型计费口径入账）——**全部通过才算成功**写入 config 热重载（notes 记各档实测思考字数）；任一失败 → 「⚠️ 思考映射失败：实测校验未通过（原因），请提供更完整的文档或改用重新探测」，config 不动，模型照常调用。②**同源兄弟提示**：生成前查探测缓存同 base_url 其它模型的实测参数族注入提示词（文档含糊时按实测族补全细节，冲突以文档为准）——修复"兄弟型号已实测出 budget 阶梯、生成结果却是纯开关"的遗漏。③**勾选「支持思考映射 · 保存后自动探测」**（模型表单 `reasoning_auto`）：勾选的模型保存后后台实测一次（该上游组合无缓存记录才发请求，已有结论自动跳过）；探测失败落缓存结论，列表徽章「🔴 探测失败」（tooltip 带原因），不影响使用——用户再走「🤖 文档生成」兜底闭环；不勾选零自动请求（v2.15.3 的 T19z 行为保持）。④**徽章体系扩为五态**：⏳ 生成中 / ⏳ 探测中 / 🧠 思考映射（已生效）/ ⚠️ 思考映射失败 / 🔴 探测失败；`GET /admin/reasoning` 补 `probe_running`/`probe_failed`/`probe_fail_detail`。⑤**内置映射模板**：`reasoning.py` 增 `REASONING_TEMPLATES` 6 套（OpenAI 扁平/嵌套、thinking{type} 开关、enable_thinking、Anthropic budget 阶梯、vLLM Qwen），随 `GET /admin/reasoning` 下发，面板「📋 模板」下拉一键填入（非空先确认）；**max_tokens 抬高行为保留并文档化**（仅 `客户端 max_tokens ≤ budget` 时抬到 `budget+1024`，anthropic 协议硬性要求，不会缩小客户端值）。⑥**定时备份改造**（docs/备份调整方案.md 落地）：`backup_config` 从每天 14:00 覆盖写单文件改为 **9-20 点每小时时间戳多文件**（`backup/config/config_<时间戳>.json`）+ 刷新 `config.json.bak` 最新指针 + **30 天自动清理**（只匹配 `config_*.json` 不动工具类备份），任务 id `daily_config_backup`→`config_backup`，重启网关后生效。⑦回归 278→295 断言全绿（T34 备份五项/T35 校验闸门四项/T36 自动探测五项/T37 兄弟提示+模板三项 + T33 断言口径随双闸门更新）。生效说明：调度器/端点/生成器需**重启网关**；面板刷新即见。
+
+**`v2.18.0`** — **🤖 思考映射「文档生成器」+ 附带修复（停止脚本/自启文档对齐 hellonew）**：①**新机制**（`app/tools/reasoning_gen.py`）：模型编辑弹窗点「🤖 文档生成」→ 粘贴该模型**官方接入文档全文**（上限 40000 字符截断）→ 网关进程内选池直调一次 LLM（模式照抄 baidusearch 的 `search_summary`，`allow_search_summary=False` 防递归，执行池默认 `mm`/config 键 `reasoning_gen_pool` 可选）→ 解析成统一六档 `reasoning_map` JSON → 校验通过**自动写入该模型并热重载**。与实测探测（probe_reasoning）互补：文档生成=零上游成本秒级上手，探测=实证校准；请求期链路（`resolve_fragment`/`merge_fragment`）零改动，`RESERVED_KEYS` 硬校验拦 LLM 幻觉危险键。②**三态判定与重试**（按需求语义）：`empty`（无 JSON/空映射=文档没有思考参数信息）→ 失败提示"**无法提取思考映射信息，请重新提供**"；`bad`（非空但格式不合规）→ 带错误清单**自动修复重试恰好一轮**（不重发长文档）；修复仍败 → "**思考映射失败**：<原因>"。失败只影响思考控制（相当于无映射），模型照常调用。③**后台执行**：`POST /admin/reasoning/generate` 受理即返回 queued（`asyncio.create_task` 挂主循环），**提交后关闭弹窗/浏览器均不影响**；inflight 409 防重；任何异常兜底落失败结论（徽章绝不卡「生成中」）。④**面板三态徽章**（hfadmin）：🧠 思考映射（已生效）/ ⚠️ 思考映射失败（tooltip 带原因）/ ⏳ 生成中 + 4 秒轮询自动刷新；`GET /admin/reasoning` 新增 `gen_status`/`gen_fail_reason`/`suggested_source`/`gen_pool`/`gen_pools`；编辑弹窗结论条区分「🤖 文档生成于/🧠 探测于」。⑤**附带修复**：`scripts/stop_gateway.ps1` 身份核验串 `hello-my-gateway`→`app.main`（旧串匹配不到 miniconda 静默启动的进程命令行，导致无法停止本网关）；README 自启示例路径/目录树对齐 hellonew 并补"旧目录 stop 脚本勿运行"警告（旧 model-gateway 的 stop 按端口无条件杀进程）。⑥回归 253→278 断言全绿（T33 二十六项：面板在位/脚本与文档修复/成功生成→缓存+config+热重载/失败文案精确/修复轮恰好一次两分支/保留键拒绝/超长截断/空文档·embedding·千帆协议·搜索池四类 400/gen_pool 下发）；顺带补录 v2.17.0 版本历史（上次漏更）。生效说明：admin 路由与生成器需**重启网关**生效；面板刷新即见。
+
+**`v2.17.0`** — **账号权限管理 + 配置版本链（自 model-gateway v2.14.x 移植合流）**：①MySQL `gginfo.users` 只读层（`app/core/accountdb.py`，PyMySQL 短连接+60s 缓存故障回退+测试桩），账号-Key 绑定关系存 sqlite 新表 `account_key_bindings`（同 Key 可叠多类型/跨账号共享、每账号 5 条上限、管理员 Key 禁绑、删 Key 联动清绑定）。②admin 三端点：`GET /admin/accounts`、`POST/DELETE /admin/accounts/bindings`。③对外 `GET /account/keys`：Bearer 专用查询令牌（与管理密码分离），按绑定序下发可用 Key。④配置版本链：`save_config` 落盘前快照旧版到 `backup/config_history/`（微秒时间戳，720 份/30 天双限自动清理），误改可随手回滚。⑤双面板「账号权限」页（tab+绑定模态+四种排序+搜索+类型徽章六色）。⑥回归 218→253 断言全绿（T25 三十二项 + T32 快照两项）。
 
 **`v2.16.3`** — **#44 追加——缓存亲和设置表单升级（池清单勾选 + 滑杆）+ 修复回显 bug**：①**通用插件设置渲染器扩展**（双面板同步，manifest config_schema 新增 `ui` 渲染标记，其他插件可直接复用）：`ui:"pools"` 字段渲染为**池清单勾选**（`/admin/pools` 拉取按名排序，首项「🌐 全部池（默认）」总闸——勾选即清空并禁用具体池勾选，存量逗号串配置正确回显勾选态，清单接口取不到回退文本输入）；`ui:"slider"` 字段渲染为**可拖拽滑杆**（manifest min/max/step 驱动，右侧实时数字徽标随拖动更新）。②affinity 插件 manifest v1.1.0：pools 加 `ui:"pools"`，virtual_nodes 加 `ui:"slider"`（边界 10-200 步进 10，默认 40 不变，标题「虚拟节点数（分布均匀度）」，说明文案解释只影响均衡度/修改会重排一次落点）。③配套样式（勾选列表限高滚动、滑杆行布局）。④**修复实施中发现的回显 bug**：池清单解析三目方向写反（`val==null ? val : ''`），已保存的非空池清单重开设置时会错误显示为「全部池」——修正为空值兜底空串。验证：双面板 `node --check` 过；8651 浏览器实测（22 池勾选清单渲染/全部池总闸联动/勾选 auto+arkpro+滑杆 80 保存落库/重开正确回显/真按钮还原默认，API 权威核对 config 往返一致）。
 
