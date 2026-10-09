@@ -2662,6 +2662,31 @@ def main():
         r = httpx.get(f"{BASE}/admin/keys/999999/usage", headers=ADMIN, timeout=15)
         check("T41d 不存在的Key仍404(回归)", r.status_code == 404, r.status_code)
 
+        # ===== T42（v2.22.0）用量统计四视图：/stats 累计口径 + 缓存计费聚合 + 双面板四视图元素在位 =====
+        # （按计费量=使用占比降序；按供应商/按模型池=分组可折叠拖拽；按付费量=有单价按累计费用、无单价按累计 token）
+        r = httpx.get(f"{BASE}/stats", headers=ADMIN, timeout=15)
+        _st42 = {m["id"]: m for m in (r.json().get("models") or [])}
+        _ec = _st42.get("zzbt/echo-cost", {})
+        check("T42a stats透出累计口径(全模型 total_tokens_all/total_requests_all，T26 模型累计>0)",
+              r.status_code == 200 and _st42
+              and all("total_tokens_all" in m and "total_requests_all" in m for m in _st42.values())
+              and (_ec.get("total_tokens_all") or 0) > 0 and (_ec.get("total_requests_all") or 0) > 0,
+              (r.status_code, _ec.get("total_tokens_all"), _ec.get("total_requests_all")))
+        check("T42b stats透出缓存计费聚合(cost_tokens=T26 累计 命中80/未命中220/输出99)",
+              _ec.get("cost_tokens") == {"calls": 3, "hit": 80, "miss": 220, "out": 99}, _ec.get("cost_tokens"))
+        _idx = open(os.path.join(REPO, "static", "index.html"), encoding="utf-8").read()
+        _hf = open(os.path.join(REPO, "static", "hfadmin.html"), encoding="utf-8").read()
+        check("T42c 双面板四视图元素在位(四按钮/分组+付费渲染/拖拽持久化/旧维度按钮已移除)",
+              all(s in _idx for s in ("stat-dim-billing", "stat-dim-provider", "stat-dim-pool", "stat-dim-paid",
+                                      "statRenderGrouped", "statRenderPaid", "statGrpBind", "gw_statgrp"))
+              and all(s in _hf for s in ('data-dim="provider"', 'data-dim="pool"', 'data-dim="paid"',
+                                         "statRenderGrouped", "statRenderPaid", "statGrpBind"))
+              and "stat-dim-requests" not in _idx and "stat-dim-tokens" not in _idx
+              and 'data-dim="requests"' not in _hf and 'data-dim="tokens"' not in _hf, None)
+        check("T42d 付费视图排序口径在位(有单价按累计费用/未设单价按累计token垫后)",
+              all(s in _idx for s in ("_priced", "total_tokens_all", "未设单价 · 按累计 token 排序"))
+              and all(s in _hf for s in ("_priced", "total_tokens_all", "未设单价 · 按累计 token 排序")), None)
+
     finally:
         try:
             proc.terminate()
