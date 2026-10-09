@@ -2,7 +2,7 @@
 """计费回归套件(问题24 不变量固化)+ 思考/估算回归。
 
 用法:python test_billing_regression.py
-- 自行启动隔离实例(端口 8651,经 MODEL_GATEWAY_HOME 重定向到 data/test_home 运行时隔离区),
+- 自行启动隔离实例(端口 8678,经 MODEL_GATEWAY_HOME 重定向到 data/test_home 运行时隔离区),
   config/db/logs/backup 全部落在 TEST_HOME,与生产配置/库/备份彻底隔绝(v2.20.0),不影响 8650 生产。
 - mock 上游(127.0.0.1:8125):流式 SSE / 非流式 JSON,usage 可控,记录收到的请求体。
 - 全部断言通过 exit 0;任何失败 exit 1(优化阶段必须全绿才继续)。
@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx
 
-BASE = "http://127.0.0.1:8651"
+BASE = "http://127.0.0.1:8678"
 MOCK_PORT = 8125
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 本文件在 tests/ 下，REPO 取仓库根
 sys.path.insert(0, REPO)  # 使测试进程可直接 import app.*（脚本方式运行时 sys.path[0] 是 tests/）
@@ -581,25 +581,35 @@ def main():
     ], open(STUB_PATH, "w", encoding="utf-8"), ensure_ascii=False)
 
     # 启动隔离实例
-    # 端口预清理：8651 若被遗留实例占用，新进程会绑定失败，测试将静默打到旧代码
-    # （教训：v2.11.19 前 T11 曾因旧实例占口一直测到旧实现）
-    try:
+    # 端口预清理（v2.21.0 安全化）：先 taskkill 再复扫，仍存活者=外部进程（如 DSHP node 代理）——
+    # 报错中止而非误杀（教训①：v2.11.19 前 T11 曾因遗留实例占口静默打到旧代码；教训②：2026-10-09
+    # 无差别强杀把 DSHP node 代理杀掉，其守护 3 分钟内重占回归端口，套件请求全打到代理返回非 JSON）
+    def _port_listeners(port):
+        out = []
         if os.name == "nt":
             _ns = subprocess.run(["netstat", "-ano"], capture_output=True).stdout.decode("utf-8", "ignore")
             for _ln in _ns.splitlines():
-                if ":8651" in _ln and "LISTENING" in _ln.upper():
-                    _pid = _ln.split()[-1]
-                    subprocess.run(["taskkill", "/PID", _pid, "/F"], capture_output=True)
+                if f":{port}" in _ln and "LISTENING" in _ln.upper():
+                    out.append(_ln.split()[-1])
+        return out
+    try:
+        if os.name == "nt":
+            for _pid in _port_listeners(8678):
+                subprocess.run(["taskkill", "/PID", _pid, "/F"], capture_output=True)
         else:
             # Linux/macOS：fuser 按端口清理（psmisc；缺失则跳过——干净环境本就无占用）
-            subprocess.run(["fuser", "-k", "8651/tcp"], capture_output=True)
+            subprocess.run(["fuser", "-k", "8678/tcp"], capture_output=True)
     except FileNotFoundError:
         pass                            # 清理工具缺失不阻塞套件：干净环境端口本就空闲
     time.sleep(1)
-    env = dict(os.environ, MODEL_GATEWAY_PORT="8651", MG_ACCOUNTDB_STUB=STUB_PATH,
+    _left = _port_listeners(8678)
+    if _left:
+        print(f"[suite] 回归端口 8678 仍被非本套件进程占用 PID={','.join(_left)}，中止（不误杀外部进程，请处理占用后重跑）", flush=True)
+        sys.exit(1)
+    env = dict(os.environ, MODEL_GATEWAY_PORT="8678", MG_ACCOUNTDB_STUB=STUB_PATH,
                MODEL_GATEWAY_HOME=TEST_HOME)  # v2.20.0：实例运行时整体重定向到隔离区
     proc = subprocess.Popen([sys.executable, "-m", "app.main"], cwd=REPO, env=env,
-                            stdout=open(os.path.join(TEST_HOME, "logs", "regression_8651.log"), "ab"),
+                            stdout=open(os.path.join(TEST_HOME, "logs", "regression_8678.log"), "ab"),
                             stderr=subprocess.STDOUT)
     try:
         up = False
@@ -612,7 +622,7 @@ def main():
             except Exception:
                 pass
         if not up:
-            raise RuntimeError("8651 实例未启动")
+            raise RuntimeError("8678 实例未启动")
         # 实例已建表（init_db）：此刻连接隔离库（v2.20.0 前是模块级连共享生产库）
         DB = sqlite3.connect(os.path.join(TEST_HOME, "data", "gateway.db"))
         DB.row_factory = sqlite3.Row
@@ -2554,6 +2564,103 @@ def main():
         r = chat("zzimgonly", content="hi")
         check("T38f 整链失败仍透传上游400原文", r.status_code == 400
               and "inline image type is not supported" in r.text, (r.status_code, r.text[:150]))
+
+        # ===== T39（v2.21.0 #46 移植）：one_time expired 粘滞位自动复位 + 模型端点热生效 + 跨类型字段剥离 =====
+        # T4 已让 echo-once 走到 used=266/expired=1；这里重置为 used=150/expired=1 模拟"额度耗尽置位后"的粘滞态
+        db_exec("INSERT OR REPLACE INTO one_time_state (model_name, used_tokens, created_at, expired) "
+                "VALUES ('zzbt/echo-once', 150, 0, 1)")
+        time.sleep(5.5)  # 等 5s 配额预检缓存过期（T4 后本早已过期，此处保守等待）
+        r = chat("zzonce", content="hi")
+        check("T39a expired粘滞位拒绝(503)", r.status_code == 503, r.status_code)
+        # PUT 调高总额度 + 顺手带上跨类型字段 gift_grant_cap：应自动复位 expired、剥离无关字段、热生效
+        r = httpx.put(f"{BASE}/admin/models/zzbt/echo-once", headers=ADMIN,
+                      json={"max_tokens": 100000, "gift_grant_cap": 5000000}, timeout=15)
+        check("T39b0 PUT调高额度保存", r.status_code == 200, r.text[:80])
+        _st39 = db_exec("SELECT used_tokens, expired FROM one_time_state WHERE model_name='zzbt/echo-once'").fetchone()
+        check("T39b1 expired自动复位(1→0,无需改库)", _st39 and _st39[1] == 0, tuple(_st39) if _st39 else None)
+        r = chat("zzonce", content="hi")
+        check("T39b2 调高后立即恢复路由(200,PUT自带_sync_pool热生效)", r.status_code == 200, r.status_code)
+        _m39 = next((x for x in httpx.get(f"{BASE}/admin/models", headers=ADMIN, timeout=15).json()["models"]
+                     if x.get("id") == "zzbt/echo-once"), {})
+        check("T39c 跨类型剥离(gift_grant_cap不残留)", "gift_grant_cap" not in _m39, _m39.get("gift_grant_cap"))
+        r = httpx.delete(f"{BASE}/admin/models/zzbt/echo-once", headers=ADMIN, timeout=15)
+        _cnt39 = db_exec("SELECT COUNT(*) FROM one_time_state WHERE model_name='zzbt/echo-once'").fetchone()
+        check("T39d 删除模型清one_time状态行(防同名重建带旧expired)",
+              r.status_code == 200 and _cnt39[0] == 0, (r.status_code, tuple(_cnt39)))
+
+        # ===== T40（v2.21.0 #45 移植）：Anthropic Messages 工具调用全链（非流式/历史往返/流式）=====
+        _tools40 = [{"name": "get_weather", "description": "查天气",
+                     "input_schema": {"type": "object", "properties": {"city": {"type": "string"}}}}]
+        _ah40 = {**ADMIN, "anthropic-version": "2023-06-01", "content-type": "application/json"}
+        captured_bodies.clear()
+        r = httpx.post(f"{BASE}/v1/messages", headers=_ah40, timeout=60, json={
+            "model": "zztool", "max_tokens": 500, "tools": _tools40, "tool_choice": {"type": "any"},
+            "messages": [{"role": "user", "content": "北京天气"}]})
+        _j40 = r.json()
+        _tu40 = next((b for b in (_j40.get("content") or []) if isinstance(b, dict) and b.get("type") == "tool_use"), None)
+        check("T40a 非流式200+tool_use块(name/input正确)",
+              r.status_code == 200 and _tu40 and _tu40.get("name") == "get_weather"
+              and _tu40.get("input") == {"city": "北京"}, (r.status_code, _j40.get("content")))
+        check("T40a2 stop_reason=tool_use", _j40.get("stop_reason") == "tool_use", _j40.get("stop_reason"))
+        _b40 = captured_bodies[-1]
+        _fn40 = ((_b40.get("tools") or [{}])[0].get("function") or {})
+        check("T40a3 上游收到OpenAI形状tools+tool_choice(any→required)",
+              _fn40.get("name") == "get_weather"
+              and ((_fn40.get("parameters") or {}).get("properties") or {}).get("city", {}).get("type") == "string"
+              and _b40.get("tool_choice") == "required",
+              (_b40.get("tools"), _b40.get("tool_choice")))
+        # 历史往返：assistant tool_use / user tool_result → 上游应收到 tool_calls + role:tool 消息
+        r = httpx.post(f"{BASE}/v1/messages", headers=_ah40, timeout=60, json={
+            "model": "zztool", "max_tokens": 500, "tools": _tools40,
+            "messages": [
+                {"role": "user", "content": "北京天气"},
+                {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": "tu1", "name": "get_weather", "input": {"city": "北京"}}]},
+                {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "tu1", "content": "晴 25 度"},
+                    {"type": "text", "text": "谢谢"}]},
+            ]})
+        _b40 = captured_bodies[-1]
+        _ms40 = _b40.get("messages") or []
+        _asst40 = next((m for m in _ms40 if m.get("role") == "assistant" and m.get("tool_calls")), None)
+        _toolm40 = next((m for m in _ms40 if m.get("role") == "tool"), None)
+        check("T40b 历史assistant→tool_calls(id/arguments正确)",
+              r.status_code == 200 and _asst40 and _asst40["tool_calls"][0]["id"] == "tu1"
+              and json.loads(_asst40["tool_calls"][0]["function"]["arguments"]) == {"city": "北京"},
+              [m.get("role") for m in _ms40])
+        check("T40b2 tool_result→role:tool消息(tool_call_id/content)",
+              _toolm40 and _toolm40.get("tool_call_id") == "tu1" and _toolm40.get("content") == "晴 25 度", _toolm40)
+        _ti40 = [m.get("role") for m in _ms40]
+        check("T40b3 tool消息紧跟assistant、剩余text后随user",
+              "tool" in _ti40 and "assistant" in _ti40
+              and _ti40.index("tool") == _ti40.index("assistant") + 1 and "user" in _ti40, _ti40)
+        # 流式：mock-toolcall 增量 tool_calls → Anthropic content_block_start/input_json_delta 事件流
+        r = httpx.post(f"{BASE}/v1/messages", headers=_ah40, timeout=60, json={
+            "model": "zztool", "max_tokens": 500, "stream": True, "tools": _tools40,
+            "messages": [{"role": "user", "content": "北京天气"}]})
+        _t40 = r.text
+        check("T40c 流式200", r.status_code == 200, r.status_code)
+        check("T40c2 content_block_start(tool_use,id/name)",
+              '"type": "tool_use"' in _t40 and '"call_t1"' in _t40 and '"get_weather"' in _t40, _t40[:150])
+        check("T40c3 input_json_delta增量", '"input_json_delta"' in _t40, "")
+        check("T40c4 message_delta(stop_reason=tool_use)+message_stop收尾",
+              '"stop_reason": "tool_use"' in _t40 and "message_stop" in _t40, "")
+
+        # ===== T41（v2.21.0 #51 移植）：管理员（服务器密钥）用量可见（伪 Key #0，decision_log 口径）=====
+        r = httpx.get(f"{BASE}/admin/keys/0/usage", headers=ADMIN, timeout=15)
+        _u41 = r.json() if r.status_code == 200 else {}
+        check("T41a 管理员用量历史200+24小时桶",
+              r.status_code == 200 and len(_u41.get("hours") or []) == 24,
+              (r.status_code, len(_u41.get("hours") or [])))
+        check("T41b 管理员当日有token账(total>0)", (_u41.get("total") or 0) > 0, _u41.get("total"))
+        r = httpx.get(f"{BASE}/admin/keys/0/calls", headers=ADMIN, timeout=15)
+        _c41 = r.json() if r.status_code == 200 else {}
+        check("T41c 管理员最近调用200+key_name正确",
+              r.status_code == 200 and "管理员" in (_c41.get("key_name") or "")
+              and len(_c41.get("calls") or []) > 0,
+              (r.status_code, _c41.get("key_name"), len(_c41.get("calls") or [])))
+        r = httpx.get(f"{BASE}/admin/keys/999999/usage", headers=ADMIN, timeout=15)
+        check("T41d 不存在的Key仍404(回归)", r.status_code == 404, r.status_code)
 
     finally:
         try:

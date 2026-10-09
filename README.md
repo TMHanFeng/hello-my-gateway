@@ -90,7 +90,7 @@ data/ 运行时数据（gateway.db、探测缓存、dev pid），与代码隔离
 
 | 🧠 统一思考控制 | 🧪 计费回归安全网 | 📐 智能估算超时 |
 |:---|:---|:---|
-| `reasoning_effort` 六档 → 按模型 `reasoning_map` 换算上游思考参数（🤖 文档生成=LLM 解析+实测校验双闸门、🔄 实测探测双通道；勾选「支持思考映射」保存时自愈链：校验现有映射→失败自动探测换用→无结论提示提供文档）；思考内容统一回传 `reasoning_content` / `thinking` | 305 断言计费回归套件（`test_billing_regression.py`，v2.20.0 起 **MODEL_GATEWAY_HOME 运行时隔离**，与生产 config/db/backup 零接触）：流式/非流式/一次性/RPM 触顶/安全阀/并发入账零丢失，任何改动先跑套件再上线 | `smart_estimate` 模型按 token 量动态计算超时（吞吐 EMA 校准），样本不足自动回退固定值 |
+| `reasoning_effort` 六档 → 按模型 `reasoning_map` 换算上游思考参数（🤖 文档生成=LLM 解析+实测校验双闸门、🔄 实测探测双通道；勾选「支持思考映射」保存时自愈链：校验现有映射→失败自动探测换用→无结论提示提供文档）；思考内容统一回传 `reasoning_content` / `thinking` | 325 断言计费回归套件（`test_billing_regression.py`，v2.20.0 起 **MODEL_GATEWAY_HOME 运行时隔离**，与生产 config/db/backup 零接触）：流式/非流式/一次性/RPM 触顶/安全阀/并发入账零丢失，任何改动先跑套件再上线 | `smart_estimate` 模型按 token 量动态计算超时（吞吐 EMA 校准），样本不足自动回退固定值 |
 
 | 📡 Embedding / Rerank | 🔑 用户密钥管理 | 📄 JSON 输出路由 |
 |:---|:---|:---|
@@ -171,7 +171,7 @@ python -m app.main
 >
 > 💡 **Ubuntu / Linux**：`python3 -m venv venv && source venv/bin/activate && pip install -r requirements.txt && python3 -m app.main`，或直接 `./start_gateway.sh`（自动选 venv/系统解释器；停止 `./stop_gateway.sh`）。代码本身跨平台：运行时目录（data/ logs/ backup/）首次启动自动创建，路径处理与日志滚动均适配 POSIX 文件系统。回归套件同样可在 Linux 运行：`python tests/test_billing_regression.py`。
 >
-> 🧪 **改动计费相关代码后**：`python tests/test_billing_regression.py` 运行 305 断言计费回归套件（自动在 8651 起隔离实例 + mock 上游，v2.20.0 起经 MODEL_GATEWAY_HOME 重定向到 data/test_home 运行时隔离区——生产 config.json/gateway.db/backup 全程零接触），全绿再上线。
+> 🧪 **改动计费相关代码后**：`python tests/test_billing_regression.py` 运行 325 断言计费回归套件（自动在 8678 起隔离实例 + mock 上游，v2.20.0 起经 MODEL_GATEWAY_HOME 重定向到 data/test_home 运行时隔离区——生产 config.json/gateway.db/backup 全程零接触），全绿再上线。
 
 ---
 
@@ -221,7 +221,7 @@ hellonew/
 │   ├── index.html                # 传统管理后台（/admin）
 │   └── hfadmin.html              # 科技感管理面板（/hfadmin）
 ├── tests/
-│   └── test_billing_regression.py # 计费回归套件（305 断言，MODEL_GATEWAY_HOME 运行时隔离）
+│   └── test_billing_regression.py # 计费回归套件（325 断言，MODEL_GATEWAY_HOME 运行时隔离）
 ├── start_gateway.cmd             # Windows 启动入口（自动选解释器，幂等）
 ├── stop_gateway.cmd              # 停止入口（身份核验，只停本仓库网关）
 ├── start_gateway.sh              # Linux/macOS 启动入口（语义同 .cmd：选解释器 + 已运行自检）
@@ -645,6 +645,10 @@ SQLite（`gateway.db`）持久化以下表：
 ## 📜 版本
 
 ### 最新
+
+### 最新
+
+**`v2.21.0`** — **移植 hello-my-gateway v2.16.4 修复批次全 12 项 + 回归基建安全化**（跨仓手工移植，两库断言基数各自演化不强求一致）。①**#45 Anthropic `/v1/messages` 完整工具调用**：摘除入口 400 门（"Anthropic 格式暂不支持工具调用"），`format_adapter` 补四段转换——入站 `tools` 定义（`input_schema`→`function.parameters`+`tool_choice` 四型映射 auto/any/none/tool）、消息内 `tool_use`/`tool_result` 历史往返→`tool_calls`/`role:tool`（保序）、出站响应 `tool_calls`→`tool_use` 块（`finish_reason=tool_calls`→`stop_reason=tool_use`）、流式 `delta.tool_calls` 增量→`content_block_start(tool_use)`+`input_json_delta`+`content_block_stop` 事件序——Claude Code 类客户端可用。②**#46 one_time 配额包**：额度调高自动复位粘滞 `expired`（`clear_one_time_expired`，PUT 新 `max_tokens`>已用量即翻转 1→0）+ add/update/delete/reorder 四端点补 `_sync_pool` 热生效 + 按 token_type 剥离跨类型字段（非 gift 剥 `gift_grant_cap`、非 one_time 剥 `max_tokens`/`ttl_seconds`/`expire_date`）+ 删除模型清状态行。③**#47+#48 提速包**：GZip 中间件（面板 ~271KB→~77KB，API JSON 同受益）+ 双面板 ETag/304 协商缓存（保留 no-cache 每次再验证语义）+ 删双面板全部 31 处冗余 `/admin/reload` 前端调用（对应端点均已注册表重建；providers/`reorder` 补 `_sync_pool`）。④**#52+#53 图表包**：用量历史曲线补 Fritsch–Carlson 切线限幅（|tg|≤3·min(相邻斜率)，杜绝爬坡/回落形态越界负值）+ 四档时间范围 24h/3天/7天/30天（3d 按 6h 桶、7d/30d 按自然日，标题/区间/刻度/tip 全档自适应，多档并行取日表聚合）。⑤**#50+#55**：统计页「🪴 节省统计」按钮随 headroom 启停显隐（接口异常保持显示）+ 拖拽自动滚动上下 1/4 视口检测区（捕获阶段监听，兼容池内条目 stopPropagation）。⑥**#51 管理员用量可见**：伪 Key #0 特判按 `decision_log` caller='管理员' 小时聚合（`get_admin_hourly_usage`，不动计费热路径），双面板密钥页固定「管理员（服务器密钥）#0」行 + `loadKeyUsage` 判空修复（`!usageKeyId` 把 0 当假值早退）。⑦**#54+#56 分组包**：分组数据上移 `config.ui_groups`（GET/PUT `/admin/ui_groups`，64KB 上限；启动同步服务端赢、本地静默迁移、每次保存镜像）跨设备共享 + 添加供应商弹窗可选入组（`provJoinGroupRender/Apply`，编辑弹窗不显示）。⑧**回归基建**：回归端口 **8651→8678**（8651 已被 DSHP/喜粤TV 类 node 代理占用且带守护自动重启，双绑定会静默串台）+ 预清理安全化（先杀后复扫，仍存活=外部进程→报错中止，不再无差别 taskkill 误杀）+ 新增 T39（one_time 复位五项）/T40（工具调用十项含上游 payload 断言）/T41（管理员用量四项），305→325 断言全绿 ×2；模型表单一次性额度说明文案（#46⑥）。生效说明：后端（端点/gzip/ETag）需**重启网关**；面板行为刷新即见。
 
 **`v2.20.1`** — **图片 MIME 归一化 + 图片格式不支持改判可切换（书生 image/jpg 694 连拒根治）**：①**根因**：客户端内联 base64 图片的 MIME 写成非标准 `image/jpg`（标准为 `image/jpeg`），`AnthropicProvider._convert_content` 原样透传给严格校验的 Anthropic 兼容上游（书生 `/v1/messages`）→ 400 `invalid_request_error: inline image type is not supported: image/jpg`；该报错体含 `invalid_request_error` 命中问题30「确定性请求缺陷」分类 → 不冷却不切换不走兜底池直接透传，单日 694 连拒且兜底池始终不接（11:10 起波及 arkflash/arkpro 多个书生模型）。②**修复一（归一化）**：新增 `format_adapter.normalize_image_media_type`（`image/jpg`→`image/jpeg`，空值缺省 `image/png`，大小写/空白容错），接入两个协议转换出口——`anthropic_to_openai`（Anthropic 入站图片块 → OpenAI data URL）与 `AnthropicProvider._convert_content`（OpenAI data URL → Anthropic base64 source；客户端直发 Anthropic 图片块分支浅拷贝改写不动原请求对象），书生这类严格上游直接恢复可用。③**修复二（改判可切换）**：`pool.py` 新增 `_is_image_unsupported_error`（"image"+"not supported"），**须在缺陷分类之前判定**（同含 `invalid_request_error` 会被截胡）——非流式/流式两路径均改为「图片格式不支持」可切换类 400：不冷却换下一候选直至兜底池（宽松上游可能接受同一张图），整链失败才借道透传原文，决策标签 `image_format_unsupported`；真缺陷类（InvalidParameter/invalid image 等）行为不变（T15 全绿验证）。④回归 299→305 断言全绿 ×2（T38 六项：MIME 归一化/两出口改写且不动原对象/兜底池接住 200+决策标签/整链失败透传原文）。生效说明：需**重启网关**。
  — **回归运行时隔离（zz 根治）+ 勾选保存自愈链 + 移除内置模板**：①**测试配置隔离**（docs/zz池调查与处理方案.md 落地）：`paths.py` 新增 `RUNTIME_HOME`（环境变量 `MODEL_GATEWAY_HOME`，生产缺省=仓库根逐常量等价零影响），config/data/logs/backup/docs 全部改从 RUNTIME_HOME 派生（STATIC/PLUGINS 保持代码侧锚定）；回归套件运行时整体重定向到 `data/test_home` 隔离区——生产 config.json 复制为副本注入 zz 夹具、隔离库每轮全新、桩文件/回归日志全部内移、deep_clean 重写为「删 TEST_HOME + 生产 zz 残留只告警不改动」，测试进程自身也设 MODEL_GATEWAY_HOME（app.* 直连调用同样隔离）；probe 报告路径随 RUNTIME_HOME。**根治全部污染通道**：生产实例内存回吸（v2.11.19 zzdef 事故链）、deep_clean 静默失败、进程硬杀、名单缺口、备份快照污染从此不可能。②**勾选保存自愈链**（勾选「支持思考映射 · 保存时自动保障可用」）：未勾选→什么都不做（改其它参数零打扰）；勾选+有映射→`verify_mapping` 实测校验现有映射（通过即结束，结论条 ✅）；失败→强制重测探测→**拿到结论自动写入该模型并热重载**（试到哪个可以就保留哪个）；探测也无结论→**保留旧映射**+徽章「⚠️ 校验失败」提示提供文档（→🤖 文档生成，其失败自带换文档提示，链路闭环）；`GET /admin/reasoning` 新增 `map_verify`，徽章六态（新增 ⚠️ 校验失败）。③**移除内置映射模板**（撤v2.19.0⑤）：参数族靠探测去试而非人工预选，删除 REASONING_TEMPLATES/面板「📋 模板」下拉/`templates` 下发（max_tokens 抬高说明保留于 docs/思考参数接入说明.md）。④回归 295→299 断言全绿 ×2（T36 自愈四项：有映射校验通过+映射不变/校验失败+探测无结论保留旧映射失败态；T37 改断言：模板不再下发）。⑤zz 方案第 0/2 步：存量 v2.19.0 已单独提交（88751b0）；生产库 zz 统计行/config_history 241 份脏快照/t25 桩文件按"删前备份"口径清理。生效说明：paths/端点/自愈链需**重启网关**；面板刷新即见。
