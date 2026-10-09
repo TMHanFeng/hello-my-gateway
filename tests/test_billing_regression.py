@@ -96,6 +96,18 @@ class MockHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(out_b)
             return
+        # T38（2026-10-09 书生 image/jpg 694 连拒）：上游对图片 MIME 严格校验的 400（书生真实报错形状）
+        if str(body.get("model", "")).startswith("mock-imgbad"):
+            out_b = json.dumps({"type": "error",
+                                "error": {"type": "invalid_request_error",
+                                          "message": "inline image type is not supported: image/jpg"},
+                                "request_id": "req_mock_imgbad"}, ensure_ascii=False).encode()
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out_b)))
+            self.end_headers()
+            self.wfile.write(out_b)
+            return
         # T17（本地模型切换窗口）：503 qwen_switching + retry_after，要求客户端稍后重试
         if str(body.get("model", "")).startswith("mock-switching"):
             out_b = json.dumps({"error": {"message": "模型切换中（预计 60 秒后可用），请稍后重试",
@@ -324,6 +336,9 @@ TEST_MODELS = [
     # T15（问题30）确定性缺陷 400：池内两个候选，第一个必 400，验证不切换不冷却
     {"id": "zzbt/bad400-a", "name": "mock-bad400-a", "provider_id": "zzmock", "modality": "text", "is_free": True},
     {"id": "zzbt/bad400-b", "name": "mock-bad400-b", "provider_id": "zzmock", "modality": "text", "is_free": True},
+    # T38（书生 image/jpg）图片格式不支持 400：可切换类——归一化后兜底池能接住，而非按请求缺陷直接透传
+    {"id": "zzbt/imgbad-a", "name": "mock-imgbad-a", "provider_id": "zzmock", "modality": "text", "is_free": True},
+    {"id": "zzbt/imgok-b", "name": "mock-echo-imgok", "provider_id": "zzmock", "modality": "text", "is_free": True},
     # T17 本地模型（local 令牌类型：不计费不限量仅记录）+ 切换窗口透传
     {"id": "zzbt/echo-local", "name": "mock-echo-local", "provider_id": "zzmock", "modality": "text", "is_free": True, "token_type": "local"},
     {"id": "zzbt/switch-a", "name": "mock-switching-a", "provider_id": "zzmock", "modality": "text", "is_free": True},
@@ -512,6 +527,10 @@ def main():
     c["pools"]["zzqfws2"] = {"model_ids": ["zzbt/echo-qfws2"], "strategy": "sequential"}
     c["pools"]["zzsump"] = {"model_ids": ["zzbt/echo-sum"], "strategy": "sequential"}
     c["pools"]["zzbad"] = {"model_ids": ["zzbt/bad400-a", "zzbt/bad400-b"], "strategy": "sequential"}
+    # T38：zzimgbad 带兜底池（图片格式 400 换候选后接住）；zzimgonly 无兜底（整链失败透传原文）
+    c["pools"]["zzimgbad"] = {"model_ids": ["zzbt/imgbad-a"], "strategy": "sequential", "fallback_pool": "zzimgok"}
+    c["pools"]["zzimgok"] = {"model_ids": ["zzbt/imgok-b"], "strategy": "sequential"}
+    c["pools"]["zzimgonly"] = {"model_ids": ["zzbt/imgbad-a"], "strategy": "sequential"}
     c["pools"]["zzlocal"] = {"model_ids": ["zzbt/echo-local"], "strategy": "sequential"}
     c["pools"]["zzswitch"] = {"model_ids": ["zzbt/switch-a", "zzbt/switch-b"], "strategy": "sequential"}
     # T24 Switch 切换池：switch_enabled 直接写 config（管理端校验在 l 组单独验证）
@@ -2497,6 +2516,44 @@ def main():
             pass
         for _mid in ("zzbt/gen-target", "zzbt/gen-verify-bad"):
             httpx.delete(f"{BASE}/admin/models/" + _mid.replace("/", "/"), headers=ADMIN, timeout=15)
+
+        # ===== T38（2026-10-09 书生 image/jpg 694 连拒）图片 MIME 归一化 + 图片格式不支持可切换 =====
+        # 根因：客户端内联图片 MIME 写成非标准 image/jpg，网关原样透传给严格校验的 Anthropic 兼容
+        # 上游（书生 /v1/messages）→ 400 invalid_request_error → 命中请求缺陷分类 → 不切兜底直接透传。
+        # 修复：①两个协议转换出口归一化 image/jpg→image/jpeg；②"图片格式不支持"从缺陷类改为
+        # 可切换类（不冷却换候选直至兜底池，整链失败才透传原文）。
+        from app.core.format_adapter import normalize_image_media_type
+        check("T38a MIME归一化(jpg→jpeg/空缺省png/大小写容错)",
+              normalize_image_media_type("image/jpg") == "image/jpeg"
+              and normalize_image_media_type("") == "image/png"
+              and normalize_image_media_type(" image/JPG ") == "image/jpeg", None)
+        from app.providers.anthropic_provider import AnthropicProvider
+        _ap = AnthropicProvider.__new__(AnthropicProvider)  # 跳过 __init__：_convert_content 不用 httpx client
+        _orig_part = {"type": "image", "source": {"type": "base64", "media_type": "image/jpg", "data": "QQ=="}}
+        _blocks = _ap._convert_content([
+            {"type": "image_url", "image_url": {"url": "data:image/jpg;base64,QQ=="}},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,QQ=="}},
+            _orig_part,
+        ])
+        check("T38b OpenAI→Anthropic 出口归一化 jpg 且保留 png",
+              _blocks[0]["source"]["media_type"] == "image/jpeg"
+              and _blocks[1]["source"]["media_type"] == "image/png", str(_blocks)[:200])
+        check("T38c 直发 Anthropic 图片块改写且不动原请求对象",
+              _blocks[2]["source"]["media_type"] == "image/jpeg"
+              and _orig_part["source"]["media_type"] == "image/jpg", str(_blocks[2])[:150])
+        r = chat("zzimgbad", content="hi")
+        check("T38d 图片格式400换候选后兜底池接住(200)", r.status_code == 200
+              and "答案" in ((r.json().get("choices") or [{}])[0].get("message", {}).get("content") or ""),
+              r.status_code)
+        _steps38 = reject_steps("zzimgbad")
+        check("T38e 决策记录image_format_unsupported(不冷却)+兜底选中",
+              any(s.get("reason") == "image_format_unsupported"
+                  and (s.get("detail") or {}).get("no_cooldown") for s in _steps38)
+              and any(s.get("reason") == "fallback_selected" for s in _steps38),
+              [s.get("reason") for s in _steps38])
+        r = chat("zzimgonly", content="hi")
+        check("T38f 整链失败仍透传上游400原文", r.status_code == 400
+              and "inline image type is not supported" in r.text, (r.status_code, r.text[:150]))
 
     finally:
         try:
