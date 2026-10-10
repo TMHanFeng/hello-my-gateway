@@ -1,5 +1,5 @@
 @echo off
-title Model Gateway v2.22.3 - port 8650
+title Model Gateway v2.22.4 - port 8650
 cd /d "%~dp0"
 rem ==== auto pick interpreter: prefer .venv-headroom (Headroom compression ready), fallback miniconda ====
 set "PY=D:\miniconda\python.exe"

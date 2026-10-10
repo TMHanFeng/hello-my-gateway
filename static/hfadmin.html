@@ -246,8 +246,7 @@ main { max-width: 1240px; margin: 0 auto; padding: 40px 24px 90px; }
 .grp-set-row input { margin-top:3px; }
 .grp-set-hint { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
 .grp-note { font-size:12px; color:var(--muted); margin:10px 0 14px; line-height:1.7; }
-/* v2.22.2 分组管理：设置弹窗内调整分组名称与展示顺序（模型管理/模型池两列同构） */
-.grp-mgmt-head { font-size:13px; font-weight:650; margin:14px 0 2px; }
+/* v2.22.2 分组管理 / v2.22.4 移到开关行「⚙️ 管理」展开盒 */
 .grp-mgmt-title { font-size:11.5px; color:var(--muted); font-weight:600; margin:8px 0 2px; }
 .grp-mgmt-row { display:flex; align-items:center; gap:8px; padding:5px 2px; border-bottom:1px solid var(--line); font-size:12.5px; }
 .grp-mgmt-row:last-child { border-bottom:none; }
@@ -259,6 +258,10 @@ main { max-width: 1240px; margin: 0 auto; padding: 40px 24px 90px; }
 .grp-mgmt-name:hover { color:var(--teal); }
 .grp-mgmt-count { font-size:11px; font-family:var(--mono); color:var(--muted); flex:none; }
 .grp-mgmt-empty { font-size:12px; color:var(--muted); padding:6px 2px; }
+.grp-row-cog { margin-left:auto; flex:none; align-self:center; border:1px solid var(--line); background:transparent; color:var(--muted); cursor:pointer; font-size:11.5px; line-height:1.6; padding:2px 9px; border-radius:7px; }
+.grp-row-cog:hover, .grp-row-cog.open { color:var(--teal); border-color:var(--teal); }
+.grp-mgmt-box { border:1px dashed var(--line); border-radius:10px; padding:0 10px 2px; margin:-4px 0 8px; }
+.grp-mgmt-ops button.grp-mgmt-del:hover { color:var(--red); border-color:var(--red); }
 .gs-seg { display:inline-flex; gap:4px; flex-wrap:wrap; }
 .gs-seg button { padding:5px 12px; font-size:12px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--muted); cursor:pointer; }
 .gs-seg button.active { background:var(--teal); border-color:var(--teal); color:#fff; font-weight:600; }
@@ -3149,11 +3152,13 @@ function grpOpenSettings() {
       <div class="grp-modal">
         <div class="grp-modal-title">⚙️ 分组收纳设置</div>
         <label class="grp-set-row"><input type="checkbox" id="grp-set-models">
-          <span>启用「模型管理」分组收纳<span class="grp-set-hint">供应商卡片按自定义分组折叠展示；跨组拖拽即改变归属，全局排序照常持久化</span></span></label>
+          <span>启用「模型管理」分组收纳<span class="grp-set-hint">供应商卡片按自定义分组折叠展示；跨组拖拽即改变归属，全局排序照常持久化</span></span>
+          <button type="button" class="grp-row-cog" data-kind="providerGroups" title="管理「模型管理」分组：排序 / 重命名 / 删除" onclick="event.preventDefault();grpMgmtToggle('providerGroups')">⚙️ 管理</button></label>
+        <div class="grp-mgmt-box" id="grp-mgmt-providerGroups" hidden></div>
         <label class="grp-set-row"><input type="checkbox" id="grp-set-pools">
-          <span>启用「模型池」分组收纳<span class="grp-set-hint">池卡片按自定义分组折叠展示（auto 池与兜底池固定在分组区外首尾）；跨组拖拽即改变归属</span></span></label>
-        <div class="grp-mgmt-head">分组名称与展示顺序<span class="grp-set-hint">↑↓ 调整展示顺序、点击名称重命名——改动即时同步到「模型管理」与「模型池」两页</span></div>
-        <div id="grp-mgmt"></div>
+          <span>启用「模型池」分组收纳<span class="grp-set-hint">池卡片按自定义分组折叠展示（auto 池与兜底池固定在分组区外首尾）；跨组拖拽即改变归属</span></span>
+          <button type="button" class="grp-row-cog" data-kind="poolGroups" title="管理「模型池」分组：排序 / 重命名 / 删除" onclick="event.preventDefault();grpMgmtToggle('poolGroups')">⚙️ 管理</button></label>
+        <div class="grp-mgmt-box" id="grp-mgmt-poolGroups" hidden></div>
         <div class="grp-note">分组数据保存在本浏览器（localStorage），不影响调用、配额与后端排序持久化。「📊 分组查看」在用量统计页随时可用。</div>
         <div style="text-align:right"><button class="btn btn-ghost btn-sm" onclick="document.getElementById('grp-settings-mask').style.display='none'">关闭</button></div>
       </div>`;
@@ -3175,24 +3180,34 @@ function grpSetToggle(key, val) {
   loadModels(); loadPools();
 }
 
-/* v2.22.2 分组管理：设置弹窗内调整分组名称与展示顺序——↑↓ 换位即改 grpWrapHtml 渲染序，
-   点击名称重命名（复用主页面 grpRename），每次改动 grpSave 镜像服务端并重渲两页 */
+/* v2.22.2 分组管理 / v2.22.4 每开关行「⚙️ 管理」入口+删除：点开关行右缘按钮展开该维度的分组列表——
+   ↑↓ 换位即改渲染序、点击名称重命名（复用主页面 grpRename）、🗑 删除分组（仅拆组：成员卡片回到未分组，
+   模型/池本身不动），每次改动 grpSave 镜像服务端并重渲两页；开关状态与分组数据独立，关收纳仍可管理删组 */
 const GRP_MGMT_KINDS = [['providerGroups', '模型管理'], ['poolGroups', '模型池']];
+let _grpMgmtOpen = '';
+function grpMgmtToggle(kind) {
+  _grpMgmtOpen = _grpMgmtOpen === kind ? '' : kind;
+  grpMgmtRender();
+}
 function grpMgmtRender() {
-  const box = document.getElementById('grp-mgmt');
-  if (!box) return;
-  box.innerHTML = GRP_MGMT_KINDS.map(([kind, label]) => {
+  document.querySelectorAll('.grp-row-cog').forEach(b => b.classList.toggle('open', b.dataset.kind === _grpMgmtOpen));
+  GRP_MGMT_KINDS.forEach(([kind, label]) => {
+    const box = document.getElementById('grp-mgmt-' + kind);
+    if (!box) return;
+    if (_grpMgmtOpen !== kind) { box.hidden = true; box.innerHTML = ''; return; }
     const gs = grpData()[kind] || [];   // 只读展示：不落空数组（避免未启用收纳时打开弹窗就写服务端）
-    return `<div class="grp-mgmt-title">「${label}」分组（${gs.length}）</div>` + (gs.length ? gs.map((g, i) => `
+    box.hidden = false;
+    box.innerHTML = `<div class="grp-mgmt-title">「${label}」分组（${gs.length}）</div>` + (gs.length ? gs.map((g, i) => `
       <div class="grp-mgmt-row">
         <span class="grp-mgmt-ops">
           <button title="上移（展示顺序前移）"${i === 0 ? ' disabled' : ''} onclick="grpMgmtMove('${kind}','${esc(g.id)}',-1)">↑</button>
           <button title="下移（展示顺序后移）"${i === gs.length - 1 ? ' disabled' : ''} onclick="grpMgmtMove('${kind}','${esc(g.id)}',1)">↓</button>
+          <button class="grp-mgmt-del" title="删除分组（成员卡片回到未分组，不影响模型/池本身）" onclick="grpMgmtDelete('${kind}','${esc(g.id)}')">🗑</button>
         </span>
         <span class="grp-mgmt-name" title="点击重命名" onclick="grpMgmtRename('${kind}','${esc(g.id)}')">${esc(g.name)}</span>
         <span class="grp-mgmt-count">${(g.members || []).length} 成员</span>
       </div>`).join('') : '<div class="grp-mgmt-empty">暂无分组——启用收纳后点卡片 📂 创建</div>');
-  }).join('');
+  });
 }
 function grpMgmtMove(kind, gid, dir) {
   const d = grpData(); const gs = d[kind];
@@ -3205,6 +3220,14 @@ function grpMgmtMove(kind, gid, dir) {
 function grpMgmtRename(kind, gid) {
   grpRename(kind, gid);   // 复用主页面重命名（prompt 校验 + 保存 + 重渲两页）
   grpMgmtRender();
+}
+function grpMgmtDelete(kind, gid) {
+  const d = grpData(); const gs = d[kind];
+  const g = Array.isArray(gs) ? gs.find(x => x.id === gid) : null;
+  if (!g) return;
+  if (!confirm(`删除分组「${g.name}」？组内 ${(g.members || []).length} 个成员卡片将回到未分组（模型/池本身不受影响）。`)) return;
+  d[kind] = gs.filter(x => x.id !== gid);
+  grpSave(d); grpMgmtRender(); loadModels(); loadPools();
 }
 
 /* #39 用量分组查看：维度（供应商/模型/模型池/用户Key）× 口径（Token/次数）× 时间段（今日/近7天/近30天） */
@@ -3621,7 +3644,8 @@ function statUpdateCard(el, x) {
    组头点击折叠（持久化）、⠿ 手柄拖拽调序。卡片复用平铺视图的增量更新。
    v2.22.3 外层系统组：内层组再按「分组收纳」的自定义组（providerGroups/poolGroups）嵌套——
    外层序=ui_groups 数组序（与分组收纳设置/模型管理页联动，不提供拖拽），外层组头=组名+模型数+组内今日 token 合计；
-   未归入任何系统组的内层组落「未分组」垫底；无任何系统组时保持原平铺（不多套一层壳）。 */
+   未归入任何系统组的内层组落「未分组」垫底；无任何系统组时保持原平铺（不多套一层壳）。
+   v2.22.4 外层嵌套随「分组收纳」开关联动：对应开关关闭（或该维度已无分组）即不套系统组壳，只留内层组。 */
 function statRenderGrouped(grid, items) {
   if (!items.length) { grid.innerHTML = '<div class="hint">暂无模型。</div>'; return; }
   const st = statGrpOf(statDim);
@@ -3637,7 +3661,8 @@ function statRenderGrouped(grid, items) {
   /* 外层系统组定义：okey='o:'+收纳组 id；成员键=供应商 id（p:<id>）或池名（q:<name>）。
      独立模型（i:<protocol>）与未入池（q:__none__）无成员键 → 恒落「未分组」外层。 */
   const okind = statDim === 'provider' ? 'providerGroups' : 'poolGroups';
-  const odefs = grpData()[okind] || [];
+  const outerOn = grpSettings()[statDim === 'provider' ? 'models' : 'pools'];   // v2.22.4：外层系统组随收纳开关，关闭即回内层平铺
+  const odefs = outerOn ? (grpData()[okind] || []) : [];
   const outerOf = {};
   odefs.forEach(g => (g.members || []).forEach(mm => { if (!outerOf[mm]) outerOf[mm] = 'o:' + g.id; }));
   const hasOuter = odefs.length > 0;

@@ -2698,6 +2698,20 @@ def main():
         check("T43c index统计卡片增量键修正(x.m.id, 修5s整卡重建)",
               "prev[x.m.id]" in _idx and "prev[x.id]" not in _idx, None)
 
+        # ===== T44（v2.22.4）收纳开关行 ⚙️ 管理（排序/重命名/删除）+ 统计外层系统组随开关联动 =====
+        check("T44a 双面板开关行⚙️管理入口在位(每行cog+维度管理盒+🗑删除+confirm确认; 旧合并区已移除)",
+              all(s in _idx for s in ("grp-row-cog", "grpMgmtToggle", "grpMgmtDelete", "grpMgmtRename",
+                                      "grp-mgmt-providerGroups", "grp-mgmt-poolGroups", "grp-mgmt-del", "confirm("))
+              and all(s in _hf for s in ("grp-row-cog", "grpMgmtToggle", "grpMgmtDelete", "grpMgmtRename",
+                                         "grp-mgmt-providerGroups", "grp-mgmt-poolGroups", "grp-mgmt-del", "confirm("))
+              and 'id="grp-mgmt"' not in _idx and 'id="grp-mgmt"' not in _hf
+              and "grp-mgmt-head" not in _idx and "grp-mgmt-head" not in _hf, None)
+        check("T44b 统计外层系统组随收纳开关联动(outerOn门: provider→models/pool→pools, 关闭即回内层平铺)",
+              all(s in _idx for s in ("const outerOn = grpSettings()[statDim === 'provider' ? 'models' : 'pools'];",
+                                      "const odefs = outerOn ? (grpData()[okind] || []) : [];"))
+              and all(s in _hf for s in ("const outerOn = grpSettings()[statDim === 'provider' ? 'models' : 'pools'];",
+                                         "const odefs = outerOn ? (grpData()[okind] || []) : [];")), None)
+
     finally:
         try:
             proc.terminate()
