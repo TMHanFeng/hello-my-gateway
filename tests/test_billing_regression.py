@@ -2687,6 +2687,17 @@ def main():
               all(s in _idx for s in ("_priced", "total_tokens_all", "未设单价 · 按累计 token 排序"))
               and all(s in _hf for s in ("_priced", "total_tokens_all", "未设单价 · 按累计 token 排序")), None)
 
+        # ===== T43（v2.22.3）分组视图嵌套系统组 + 预估费用按钮放开付费模型 =====
+        check("T43a 双面板分组视图外层系统组在位(stat-ogroup嵌套/ocollapsed持久化/未分组垫底/无组回退平铺)",
+              all(s in _idx for s in ("stat-ogroup", "ocollapsed", "o:__ungrouped__", "providerGroups", "poolGroups",
+                                      "stat-ogroup-body", "sog-total"))
+              and all(s in _hf for s in ("stat-ogroup", "ocollapsed", "o:__ungrouped__", "providerGroups", "poolGroups",
+                                         "stat-ogroup-body", "sog-total")), None)
+        check("T43b hfadmin预估费用按钮放开付费模型(cost_enabled||!is_free 两处判定)",
+              "(m.cost_enabled || !m.is_free)" in _hf and "(x.m.cost_enabled || !x.m.is_free)" in _hf, None)
+        check("T43c index统计卡片增量键修正(x.m.id, 修5s整卡重建)",
+              "prev[x.m.id]" in _idx and "prev[x.id]" not in _idx, None)
+
     finally:
         try:
             proc.terminate()
