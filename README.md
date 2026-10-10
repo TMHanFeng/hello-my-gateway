@@ -90,7 +90,7 @@ data/ 运行时数据（gateway.db、探测缓存、dev pid），与代码隔离
 
 | 🧠 统一思考控制 | 🧪 计费回归安全网 | 📐 智能估算超时 |
 |:---|:---|:---|
-| `reasoning_effort` 六档 → 按模型 `reasoning_map` 换算上游思考参数（🤖 文档生成=LLM 解析+实测校验双闸门、🔄 实测探测双通道；勾选「支持思考映射」保存时自愈链：校验现有映射→失败自动探测换用→无结论提示提供文档）；思考内容统一回传 `reasoning_content` / `thinking` | 325 断言计费回归套件（`test_billing_regression.py`，v2.20.0 起 **MODEL_GATEWAY_HOME 运行时隔离**，与生产 config/db/backup 零接触）：流式/非流式/一次性/RPM 触顶/安全阀/并发入账零丢失，任何改动先跑套件再上线 | `smart_estimate` 模型按 token 量动态计算超时（吞吐 EMA 校准），样本不足自动回退固定值 |
+| `reasoning_effort` 六档 → 按模型 `reasoning_map` 换算上游思考参数（🤖 文档生成=LLM 解析+实测校验双闸门、🔄 实测探测双通道；勾选「支持思考映射」保存时自愈链：校验现有映射→失败自动探测换用→无结论提示提供文档）；思考内容统一回传 `reasoning_content` / `thinking` | 329 断言计费回归套件（`test_billing_regression.py`，v2.20.0 起 **MODEL_GATEWAY_HOME 运行时隔离**，与生产 config/db/backup 零接触）：流式/非流式/一次性/RPM 触顶/安全阀/并发入账零丢失，任何改动先跑套件再上线 | `smart_estimate` 模型按 token 量动态计算超时（吞吐 EMA 校准），样本不足自动回退固定值 |
 
 | 📡 Embedding / Rerank | 🔑 用户密钥管理 | 📄 JSON 输出路由 |
 |:---|:---|:---|
@@ -171,7 +171,7 @@ python -m app.main
 >
 > 💡 **Ubuntu / Linux**：`python3 -m venv venv && source venv/bin/activate && pip install -r requirements.txt && python3 -m app.main`，或直接 `./start_gateway.sh`（自动选 venv/系统解释器；停止 `./stop_gateway.sh`）。代码本身跨平台：运行时目录（data/ logs/ backup/）首次启动自动创建，路径处理与日志滚动均适配 POSIX 文件系统。回归套件同样可在 Linux 运行：`python tests/test_billing_regression.py`。
 >
-> 🧪 **改动计费相关代码后**：`python tests/test_billing_regression.py` 运行 325 断言计费回归套件（自动在 8678 起隔离实例 + mock 上游，v2.20.0 起经 MODEL_GATEWAY_HOME 重定向到 data/test_home 运行时隔离区——生产 config.json/gateway.db/backup 全程零接触），全绿再上线。
+> 🧪 **改动计费相关代码后**：`python tests/test_billing_regression.py` 运行 329 断言计费回归套件（自动在 8678 起隔离实例 + mock 上游，v2.20.0 起经 MODEL_GATEWAY_HOME 重定向到 data/test_home 运行时隔离区——生产 config.json/gateway.db/backup 全程零接触），全绿再上线。
 
 ---
 
@@ -221,7 +221,7 @@ hellonew/
 │   ├── index.html                # 传统管理后台（/admin）
 │   └── hfadmin.html              # 科技感管理面板（/hfadmin）
 ├── tests/
-│   └── test_billing_regression.py # 计费回归套件（325 断言，MODEL_GATEWAY_HOME 运行时隔离）
+│   └── test_billing_regression.py # 计费回归套件（329 断言，MODEL_GATEWAY_HOME 运行时隔离）
 ├── start_gateway.cmd             # Windows 启动入口（自动选解释器，幂等）
 ├── stop_gateway.cmd              # 停止入口（身份核验，只停本仓库网关）
 ├── start_gateway.sh              # Linux/macOS 启动入口（语义同 .cmd：选解释器 + 已运行自检）
@@ -647,6 +647,10 @@ SQLite（`gateway.db`）持久化以下表：
 ### 最新
 
 ### 最新
+
+**`v2.22.1`** — **用量统计四视图体验修正**（纯面板改动，后端零改动、零性能影响）。①**按钮簇右对齐恢复**：统计页三行长提示把工具栏右侧按钮簇挤压换行——提示语恢复一行短句（四视图口径挪悬停 title），「🪴 节省统计」「手动刷新」并入按钮行，七按钮单行贴右。②**付费模型默认勾选「缓存 Token 计费统计」**（hfadmin 表单，该开关仅此面板有）：收费标注切到付费即自动勾选；编辑付费模型且 config 从未写过 cost_enabled 时回填默认勾选，显式保存过 false 保持关闭（默认打开、显式关闭优先）。③**移除「不发 stream_options」表单选项**（从未使用）：勾选框/编辑回填/保存提交三处删除，后端字段与注入逻辑保留（存量无人用，行为不变，T10 全绿）。④**新建模型默认勾选「支持 JSON 格式输出」**：添加模型/在供应商下添加两入口表单重置后默认勾选，编辑仍按已存值回填。回归 329/329 全绿；面板刷新即见。
+
+**`v2.22.0`** — **用量统计三选项改四视图**（「计费量/调用次数/Token 用量」→「按计费量/按供应商/按模型池/按付费量」，双面板同构）。①**按计费量**=使用占比降序（分母=可用上限 k×limit，与卡片红/橙判定同源），未设限额垫底、gift 无上限视为已满。②**按供应商/按模型池**=分组展示：组头折叠+⠿ 拖拽调序（localStorage `gw_statgrp` 按维度合并持久化、双面板共享），组内=计费量口径、组间默认今日用量降序（拖拽序优先）；供应商组=provider_id→/admin/providers 解析名称（独立直连模型按协议归「独立模型」），池组=第一个收录该模型的全局池（用户专属池不参与），未入池单列。③**按付费量**=仅付费模型：有单价（cost_prices 任一>0）按累计预估费用降序在前（平峰单价×累计缓存 token，高峰分段仅「💰 预估费用」弹窗计），未设单价按累计 token 垫后。④**后端 /stats 扩展**：get_stats_snapshot 增 lifetime（model_daily_stats 全历史 SUM）与 cache_totals（model_cache_stats 全历史 SUM）两聚合，get_stats 每模型透出 total_requests_all/total_tokens_all/cost_tokens{calls,hit,miss,out}/provider_id（原 provider=协议名）。⑤**实施修复**：/stats 原无 provider_id 致全部落「独立模型」组（浏览器实测发现）；statGrpOf 维度子对象整存整取互冲改按 kind 合并；HTML5 dragstart target 恒为 draggable 元素本身（拖拽手柄判定改 mousedown 标记）；loadStats 加 _statLoadSeq 序号守卫防 5s 定时器与切视图并发渲染串形。回归 325→329 全绿 ×3（T42a-d）。后端字段需**重启网关**。
 
 **`v2.21.0`** — **移植 hello-my-gateway v2.16.4 修复批次全 12 项 + 回归基建安全化**（跨仓手工移植，两库断言基数各自演化不强求一致）。①**#45 Anthropic `/v1/messages` 完整工具调用**：摘除入口 400 门（"Anthropic 格式暂不支持工具调用"），`format_adapter` 补四段转换——入站 `tools` 定义（`input_schema`→`function.parameters`+`tool_choice` 四型映射 auto/any/none/tool）、消息内 `tool_use`/`tool_result` 历史往返→`tool_calls`/`role:tool`（保序）、出站响应 `tool_calls`→`tool_use` 块（`finish_reason=tool_calls`→`stop_reason=tool_use`）、流式 `delta.tool_calls` 增量→`content_block_start(tool_use)`+`input_json_delta`+`content_block_stop` 事件序——Claude Code 类客户端可用。②**#46 one_time 配额包**：额度调高自动复位粘滞 `expired`（`clear_one_time_expired`，PUT 新 `max_tokens`>已用量即翻转 1→0）+ add/update/delete/reorder 四端点补 `_sync_pool` 热生效 + 按 token_type 剥离跨类型字段（非 gift 剥 `gift_grant_cap`、非 one_time 剥 `max_tokens`/`ttl_seconds`/`expire_date`）+ 删除模型清状态行。③**#47+#48 提速包**：GZip 中间件（面板 ~271KB→~77KB，API JSON 同受益）+ 双面板 ETag/304 协商缓存（保留 no-cache 每次再验证语义）+ 删双面板全部 31 处冗余 `/admin/reload` 前端调用（对应端点均已注册表重建；providers/`reorder` 补 `_sync_pool`）。④**#52+#53 图表包**：用量历史曲线补 Fritsch–Carlson 切线限幅（|tg|≤3·min(相邻斜率)，杜绝爬坡/回落形态越界负值）+ 四档时间范围 24h/3天/7天/30天（3d 按 6h 桶、7d/30d 按自然日，标题/区间/刻度/tip 全档自适应，多档并行取日表聚合）。⑤**#50+#55**：统计页「🪴 节省统计」按钮随 headroom 启停显隐（接口异常保持显示）+ 拖拽自动滚动上下 1/4 视口检测区（捕获阶段监听，兼容池内条目 stopPropagation）。⑥**#51 管理员用量可见**：伪 Key #0 特判按 `decision_log` caller='管理员' 小时聚合（`get_admin_hourly_usage`，不动计费热路径），双面板密钥页固定「管理员（服务器密钥）#0」行 + `loadKeyUsage` 判空修复（`!usageKeyId` 把 0 当假值早退）。⑦**#54+#56 分组包**：分组数据上移 `config.ui_groups`（GET/PUT `/admin/ui_groups`，64KB 上限；启动同步服务端赢、本地静默迁移、每次保存镜像）跨设备共享 + 添加供应商弹窗可选入组（`provJoinGroupRender/Apply`，编辑弹窗不显示）。⑧**回归基建**：回归端口 **8651→8678**（8651 已被 DSHP/喜粤TV 类 node 代理占用且带守护自动重启，双绑定会静默串台）+ 预清理安全化（先杀后复扫，仍存活=外部进程→报错中止，不再无差别 taskkill 误杀）+ 新增 T39（one_time 复位五项）/T40（工具调用十项含上游 payload 断言）/T41（管理员用量四项），305→325 断言全绿 ×2；模型表单一次性额度说明文案（#46⑥）。生效说明：后端（端点/gzip/ETag）需**重启网关**；面板行为刷新即见。
 

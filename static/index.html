@@ -585,16 +585,16 @@ body {
 
   <div id="tab-stats" class="hidden">
     <div class="toolbar">
-      <div class="hint">按计费量=使用占比降序；按供应商/按模型池=分组展示（组头可折叠、⠿ 拖拽调序）；按付费量=仅付费模型，有单价的按累计预估费用降序、未设单价的按累计 token 排在其后。每 5 秒自动刷新。</div>
+      <div class="hint" title="按计费量=使用占比降序（分母=可用上限 k×上限）；按供应商/按模型池=分组展示，组头可折叠、⠿ 拖拽调序；按付费量=仅付费模型，有单价的按累计预估费用降序、未设单价的按累计 token 排在其后。">配额使用情况，每 5 秒自动刷新。配了刷新时间的模型按「当前窗口用量」统计与排序。</div>
       <div class="btn-row" style="margin-left:auto">
         <button class="btn btn-sm btn-amber" id="stat-dim-billing" onclick="setStatDim('billing')">按计费量</button>
         <button class="btn btn-sm" id="stat-dim-provider" onclick="setStatDim('provider')">按供应商</button>
         <button class="btn btn-sm" id="stat-dim-pool" onclick="setStatDim('pool')">按模型池</button>
         <button class="btn btn-sm" id="stat-dim-paid" onclick="setStatDim('paid')">按付费量</button>
         <button class="btn btn-ghost btn-sm" onclick="grpStatsOpen()">📊 分组查看</button>
-      </div>
         <button class="btn btn-ghost btn-sm" id="btn-hr-stats" onclick="showHeadroomStats()">🪴 节省统计</button>
         <button class="btn btn-ghost btn-sm" onclick="loadStats()">手动刷新</button>
+      </div>
     </div>
     <div id="stats-grid" class="stats-grid"></div>
   </div>
@@ -976,7 +976,6 @@ body {
       <div class="opt-grid">
         <label class="opt"><input type="checkbox" name="json_output" id="f-json-output"><span><b>支持 JSON 格式输出</b>请求带 response_format(json) 时只路由到勾选的模型</span></label>
         <label class="opt"><input type="checkbox" name="smart_estimate" id="f-smart-estimate" onchange="onSmartToggle()"><span><b>智能估算超时</b>按 token 量动态计算总超时，忽略手动秒数</span></label>
-        <label class="opt"><input type="checkbox" name="no_stream_options" id="f-nso"><span><b>不发 stream_options</b>本地 vllm 等不认时勾选，该流将无 usage 统计</span></label>
         <label class="opt"><input type="checkbox" name="headroom" id="f-headroom"><span><b>Headroom 上下文压缩</b>实验性选配：该模型接单时自动压缩出站大块工具输出省 token（服务端需装 headroom-ai，未装自动旁路）</span></label>
       </div>
       <div id="smart-live" class="hidden" style="font-size:12px;color:var(--muted);margin-bottom:13px;line-height:1.6"></div>
@@ -3047,6 +3046,7 @@ function showAdd() {
   document.getElementById('modal-title').textContent = '添加模型';
   document.getElementById('mform').reset();
   document.getElementById('mform').gift_grant_cap.value = 5000000;
+  const _jdef = document.getElementById('f-json-output'); if (_jdef) _jdef.checked = true;   // 新建模型默认勾选 JSON 格式输出
   document.getElementById('f-model-id').disabled = false;
   renderReasoningStrip(null);
   populateProviderSelect('').then(() => { onBillingChange(); onProviderSelect(); });
@@ -3059,6 +3059,7 @@ async function showAddUnder(pid) {
   document.getElementById('modal-title').textContent = '在供应商下添加模型';
   document.getElementById('mform').reset();
   document.getElementById('mform').gift_grant_cap.value = 5000000;
+  const _jdef = document.getElementById('f-json-output'); if (_jdef) _jdef.checked = true;   // 新建模型默认勾选 JSON 格式输出
   document.getElementById('f-model-id').disabled = false;
   renderReasoningStrip(null);
   await populateProviderSelect(pid);
@@ -3316,7 +3317,6 @@ async function editModel(id) {
   f.tpm_limit.value = m.tpm_limit || 0; f.context_window.value = m.context_window || 0;
   f.timeout_seconds.value = (m.timeout_seconds == null ? 120 : m.timeout_seconds);
   const _se = document.getElementById('f-smart-estimate'); if (_se) _se.checked = !!m.smart_estimate;
-  const _nso = document.getElementById('f-nso'); if (_nso) _nso.checked = !!m.no_stream_options;
   const _hr = document.getElementById('f-headroom'); if (_hr) _hr.checked = !!m.headroom;
   hrSavedValue = !!m.headroom;   // 记住原值（停用 Headroom 插件期间保存模型不抹除该标记）
   f.max_concurrency.value = m.max_concurrency ?? 10; f.refresh_time.value = m.refresh_time || '';
@@ -3362,7 +3362,6 @@ async function submitModel(e) {
   body.is_free = body.is_free === 'true';
   body.json_output = document.getElementById('f-json-output') ? document.getElementById('f-json-output').checked : false;
   body.smart_estimate = document.getElementById('f-smart-estimate') ? document.getElementById('f-smart-estimate').checked : false;
-  body.no_stream_options = document.getElementById('f-nso') ? document.getElementById('f-nso').checked : false;
   body.headroom = hrMasterEnabled ? (document.getElementById('f-headroom') ? document.getElementById('f-headroom').checked : false) : hrSavedValue;   // 插件停用：保留原标记，不抹除
   // 自定义参数（extra_params）已废弃：显式提交空对象，避免 PUT 合并语义保留旧值
   body.extra_params = {};
