@@ -3024,6 +3024,58 @@ def main():
         check("T45l6 custom 缺 script_id 400", r.status_code == 400, r.status_code)
         httpx.delete(f"{BASE}/admin/quota/bindings/{_bid_cu}", headers=ADMIN, timeout=15)
 
+        # ===== T46（v2.22.9，自旧仓 v2.16.9 移植）非管理员 Key 用量历史 + 统计首开并行/嵌套池改版/筛选守卫/增量字段 =====
+        # 坑：Key 名勿用 zzkey9/zzkey10（T25 账号绑定区 mkkey 已占用，同名行 allowed_pools=["zzsw"]）；
+        # secret 一律按创建返回的 id 反查，不按 name（套件内同名行不唯一，T24 既有先例）。
+        r = httpx.post(f"{BASE}/admin/keys", headers=ADMIN,
+                       json={"name": "zzkey12", "type": "user", "allowed_pools": ["zzlocal"],
+                             "token_type": "", "billing_mode": "token", "limit_amount": 0}, timeout=15)
+        kid9 = r.json().get("key", {}).get("id")
+        secret9 = DB.execute("SELECT secret FROM api_keys WHERE id=?", (kid9,)).fetchone()["secret"]
+        chat("zzlocal", auth=secret9, content="hi")
+        ru = httpx.get(f"{BASE}/admin/keys/{kid9}/usage", headers=ADMIN, timeout=15)
+        check("T46a 无限额Key用量历史不再全空(小时桶恒写)",
+              ru.status_code == 200 and (ru.json().get("total") or 0) > 0, (ru.status_code, ru.json().get("total")))
+        r = httpx.post(f"{BASE}/admin/keys", headers=ADMIN,
+                       json={"name": "zzkey13", "type": "admin"}, timeout=15)
+        kid10 = r.json().get("key", {}).get("id")
+        secret10 = DB.execute("SELECT secret FROM api_keys WHERE id=?", (kid10,)).fetchone()["secret"]
+        chat("zzlocal", auth=secret10, content="hi")
+        ru = httpx.get(f"{BASE}/admin/keys/{kid10}/usage", headers=ADMIN, timeout=15)
+        check("T46b 管理员类型Key也写小时桶(带Key调用入账,服务器密钥仍走decision_log口径)",
+              ru.status_code == 200 and (ru.json().get("total") or 0) > 0, (ru.status_code, ru.json().get("total")))
+        rc = httpx.get(f"{BASE}/admin/keys/{kid9}/calls", headers=ADMIN, timeout=15)
+        check("T46c 无限额Key最近调用记录可见(存量行为不回归)",
+              rc.status_code == 200 and len(rc.json().get("calls", [])) >= 1,
+              (rc.status_code, len(rc.json().get("calls", []))))
+        r = httpx.post(f"{BASE}/admin/keys", headers=ADMIN,
+                       json={"name": "zzkey14", "type": "user", "allowed_pools": ["zzlocal"],
+                             "token_type": "daily", "billing_mode": "token", "limit_amount": 1000000}, timeout=15)
+        kid11 = r.json().get("key", {}).get("id")
+        secret11 = DB.execute("SELECT secret FROM api_keys WHERE id=?", (kid11,)).fetchone()["secret"]
+        chat("zzlocal", auth=secret11, content="hi")
+        ru = httpx.get(f"{BASE}/admin/keys/{kid11}/usage", headers=ADMIN, timeout=15)
+        check("T46d 有限额Key计量语义不回归(charge_key_usage重构后daily仍入账+小时桶双写)",
+              ru.status_code == 200 and (ru.json().get("total") or 0) > 0, (ru.status_code, ru.json().get("total")))
+        check("T46e 双面板统计首开提速(/stats与视图元数据并行拉取)",
+              all(s in _idx for s in ("const metaNeed = statDim === 'provider' || statDim === 'pool' || statDim === 'paid';",
+                                      "const metaP = metaNeed ? Promise.all([statMeta('providers'), statMeta('pools'), statMeta('models')]) : null;"))
+              and all(s in _hf for s in ("const metaNeed = statDim === 'provider' || statDim === 'pool' || statDim === 'paid';",
+                                         "const metaP = metaNeed ? Promise.all([statMeta('providers'), statMeta('pools'), statMeta('models')]) : null;")), None)
+        check("T46f 双面板按池嵌套改版(模型多处出现@池名卡片键+子池计费卡片stat-subcard+树聚合treeModels)",
+              all(s in _idx for s in ("_ckey: x.m.id + '@' + pn", "cls: 'stat-subcard'", "const treeModels = pn =>",
+                                      "x._ckey || x.m.id", "stat-card.stat-subcard"))
+              and all(s in _hf for s in ("_ckey: x.m.id + '@' + pn", "cls: 'stat-subcard'", "const treeModels = pn =>",
+                                         "x._ckey || x.m.id", "stat-card.stat-subcard")), None)
+        check("T46g 双面板调用记录筛选序号守卫在位(旧筛选晚到响应丢弃)",
+              all(s in _idx for s in ("let _logLoadSeq = 0;", "if (seq !== _logLoadSeq) return;"))
+              and all(s in _hf for s in ("let _logLoadSeq = 0;", "if (seq !== _logLoadSeq) return;")), None)
+        check("T46h index统计卡片增量字段修正(x.id/x.name→x.m.id/x.m.name)",
+              "setStatTxt(el, '.stat-id', x.id)" not in _idx
+              and "setStatTxt(el, '.stat-name', x.name" not in _idx
+              and "setStatTxt(el, '.stat-id', x.m.id)" in _idx
+              and "setStatTxt(el, '.stat-name', x.m.name + ' · ' + x.billing)" in _idx, None)
+
     finally:
         try:
             proc.terminate()
