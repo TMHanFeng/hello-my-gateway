@@ -860,7 +860,6 @@ select { max-width: 100%; }
       <button class="tab" data-tab="logs">调用记录</button>
       <button class="tab" data-tab="keys">API 密钥</button>
       <button class="tab" data-tab="accounts">账号权限</button>
-      <button class="tab" data-tab="quotas">🔋 余量监控</button>
       <button class="tab" data-tab="settings">🧩 插件中心</button>
     </nav>
     <div class="nav-right">
@@ -982,21 +981,8 @@ select { max-width: 100%; }
     <div id="account-list"><div class="spinner"></div></div>
   </section>
 
-  <!-- ════════ 余量监控（五平台：MiniMax/智谱/小米MiMo/百度千帆/DeepSeek）════════ -->
-  <section class="tab-pane" id="pane-quotas">
-    <div class="pane-head">
-      <div>
-        <div class="pane-title">🔋 余量监控</div>
-        <div class="pane-hint">绑定「平台 × 凭证」查询六平台真实余量/余额（只读接口不扣费）：MiniMax / 智谱 GLM / 小米 MiMo / 百度千帆 / DeepSeek / OpenRouter。凭证可选已有供应商（查询时实时取其 api_key）或手动填写；千帆需人工填百度智能云 AK/SK，小米需填账号 userId + passToken（自动续期）。每次刷新后全量状态覆盖写入项目根 cheackresult.json，并经独立端口对外提供触发/读取（见 doc/plan 接口说明）。</div>
-      </div>
-      <div class="pane-actions">
-        <button class="btn btn-ghost btn-sm" onclick="qOpenSettings()">⚙️ 轮询设置</button>
-        <button class="btn btn-ghost btn-sm" onclick="qRefreshAll()">⟳ 全部刷新</button>
-        <button class="btn btn-amber" onclick="showQuotaModal()">＋ 添加余量绑定</button>
-      </div>
-    </div>
-    <div id="quota-list"><div class="spinner"></div></div>
-  </section>
+  <!-- v2.22.7：原「🔋 余量监控」页签（pane-quotas）删除——余量显示已内联到供应商卡片头部，
+       配置入口在供应商编辑弹窗 pqq-section；/admin/quota/* 后端端点全部保留（编辑弹窗与 8655 端口在用） -->
 
   <!-- ════════ 插件中心 ════════ -->
   <section class="tab-pane" id="pane-settings">
@@ -1128,72 +1114,10 @@ select { max-width: 100%; }
 </main>
 
 <!-- v2.22.6：原独立二级弹窗 overlay-quotaprov 已取消——监控配置整体迁入供应商编辑弹窗
-     （overlay-provider 内 id=pqq-section 区块），卡片外层监控区块同步移除，入口只留编辑界面 -->
-
-<!-- ════════ 模态：余量绑定 新建/编辑（余量页签用，来源=手动填写）════════ -->
-<div class="overlay" id="overlay-quotabind">
-  <div class="modal" style="width:min(560px,100%)">
-    <h3 id="qb-title">添加余量绑定</h3>
-    <form onsubmit="submitQuotaBind(event)">
-      <div class="f2">
-        <div class="fg"><label>绑定名称</label><input id="qb-name" required placeholder="如：小米 MiMo 主力"></div>
-        <div class="fg"><label>平台类型（查询接口按平台区分）</label>
-          <select id="qb-platform" onchange="qOnPlatformChange()"></select>
-        </div>
-      </div>
-      <div class="f2">
-        <div class="fg"><label>api_key 来源</label>
-          <select id="qb-source" onchange="qOnSourceChange()">
-            <option value="provider">从供应商选择（查询时实时取其 api_key）</option>
-            <option value="manual">手动填写</option>
-          </select>
-        </div>
-        <div class="fg" id="qb-provider-wrap"><label>供应商</label><select id="qb-provider"></select></div>
-        <div class="fg hidden" id="qb-key-wrap"><label>api_key（留空 = 保持原值）</label><input id="qb-key" type="password" autocomplete="new-password" placeholder="sk-… / tp-…"></div>
-      </div>
-      <div id="qb-extra"></div>
-      <div class="hint" id="qb-note" style="margin:2px 0 10px"></div>
-      <div class="f2">
-        <div class="fg"><label>接口地址覆盖（可选，留空用默认）</label><input id="qb-base" placeholder="https://…"></div>
-        <div class="fg"><label>启用</label><select id="qb-enabled"><option value="1">启用（参与轮询/全部刷新）</option><option value="0">停用（仅保留配置）</option></select></div>
-      </div>
-      <div class="modal-actions">
-        <button type="button" class="btn btn-ghost" onclick="closeModal('overlay-quotabind')">取消</button>
-        <button type="submit" class="btn btn-amber" id="qb-submit">保存并查询</button>
-      </div>
-    </form>
-  </div>
-</div>
-
-<!-- ════════ 模态：余量轮询设置 ════════ -->
-<div class="overlay" id="overlay-quotaset">
-  <div class="modal" style="width:min(520px,100%)">
-    <h3>⚙️ 余量轮询 / 刷新端口设置</h3>
-    <form onsubmit="submitQuotaSettings(event)">
-      <div class="f2">
-        <div class="fg"><label>定时轮询</label><select id="qs-enabled"><option value="1">启用</option><option value="0">停用</option></select></div>
-        <div class="fg"><label>轮询间隔（分钟，1-1440）</label><input id="qs-interval" type="number" min="1" max="1440" value="30"></div>
-      </div>
-      <div class="f2">
-        <div class="fg"><label>调度熔断联动（余量耗尽 → 跳过该供应商）</label><select id="qs-circuit"><option value="1">启用</option><option value="0">关闭</option></select></div>
-        <div class="fg"><label>判定口径</label><div class="hint" style="margin:0">进度条型：任一条 100% 且未到重置时刻；余额型：余额 ≤ 0。查询异常不熔断；重置时刻到期或余额回升自动恢复，保存即时生效。</div></div>
-      </div>
-      <div class="f2">
-        <div class="fg"><label>对外刷新端口（局域网触发刷新）</label><select id="qs-server"><option value="1">开启</option><option value="0">关闭</option></select></div>
-        <div class="fg"><label>监听端口（需防火墙放通）</label><input id="qs-port" type="number" min="1" max="65535" value="8655"></div>
-      </div>
-      <div class="f2">
-        <div class="fg"><label>监听地址（局域网放通用 0.0.0.0）</label><input id="qs-host" value="0.0.0.0"></div>
-        <div class="fg"><label>访问 Token（可选；留空 = 保持原值，不鉴权）</label><input id="qs-token" type="password" autocomplete="new-password"></div>
-      </div>
-      <div class="hint" style="margin:2px 0 10px">轮询开关/间隔保存即时生效；端口/地址/Token 修改需重启网关。防火墙放通见项目根「开通余量刷新端口.bat」。</div>
-      <div class="modal-actions">
-        <button type="button" class="btn btn-ghost" onclick="closeModal('overlay-quotaset')">取消</button>
-        <button type="submit" class="btn btn-amber">保存</button>
-      </div>
-    </form>
-  </div>
-</div>
+     （overlay-provider 内 id=pqq-section 区块），卡片外层监控区块同步移除，入口只留编辑界面。
+     v2.22.7：原余量页签的两个专属弹窗 overlay-quotabind（手动绑定）/ overlay-quotaset（轮询与熔断
+     开关设置）随页签一并删除；轮询设置项 /admin/quota/settings 保留 API（编辑弹窗读写间隔用），
+     熔断 circuit_enabled 保持默认开启，需切换走 PUT /admin/quota/settings -->
 
 <div id="toast"></div>
 
@@ -1353,7 +1277,7 @@ select { max-width: 100%; }
           <label>🔋 套餐/余额监控</label>
           <label class="hr-switch" title="开启后随「保存」创建/更新绑定并立即查询；取消勾选随保存停用"><input type="checkbox" id="pqq-on" onchange="pqOnToggle()"><span class="hr-track"></span></label>
           <span class="pqx-state" id="pqq-state"></span>
-          <button type="button" class="btn btn-ghost btn-sm" id="pqq-del" style="display:none" onclick="pqDeleteFromEdit()" title="解除绑定并删除历史（也可在余量页签删除）">🗑</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="pqq-del" style="display:none" onclick="pqDeleteFromEdit()" title="解除绑定并删除历史记录">🗑</button>
         </div>
         <div id="pqq-fields" style="display:none">
           <div class="fg"><label>获取方式</label><select id="pqq-mode" onchange="pqModeChange()"><option value="auto">自动参数获取（内置平台）</option><option value="custom">自定义获取（脚本）</option></select></div>
@@ -1369,7 +1293,7 @@ select { max-width: 100%; }
             <div class="hint" style="margin:2px 0 8px">脚本异常/超时/输出非 JSON 视为查询失败；脚本可回传 updated_params，网关原样写回绑定。</div>
           </div>
           <div class="fg"><label>轮询间隔（全局，所有绑定共用）</label><select id="pqq-interval"><option value="30">30 分钟</option><option value="60">1 小时</option><option value="1440">每天</option></select></div>
-          <div class="hint">随弹窗底部「保存」一并生效；取消勾选再保存 = 停用监控（凭证保留，删除点右上 🗑 或到「余量监控」页签）。</div>
+          <div class="hint">随弹窗底部「保存」一并生效；取消勾选再保存 = 停用监控（凭证保留）；删除点右上 🗑。</div>
         </div>
       </div>
       <div class="modal-actions">
@@ -1627,10 +1551,11 @@ function changeKey() {
 function closeModal(id) { document.getElementById(id).classList.remove('show'); }
 
 /* ═══════════ Tab 切换（内容淡入 + 指示器）═══════════ */
+/* v2.22.7：'quotas' 页签移除（余量显示内联卡片+编辑弹窗配置），相关 timer/载入一并清退 */
 function switchTab(name, el) {
   document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
   el.classList.add('active');
-  const order = ['models', 'pools', 'stats', 'logs', 'keys', 'accounts', 'quotas', 'settings'];
+  const order = ['models', 'pools', 'stats', 'logs', 'keys', 'accounts', 'settings'];
   order.forEach(t => {
     const pane = document.getElementById('pane-' + t);
     const isActive = t === name;
@@ -1643,8 +1568,8 @@ function switchTab(name, el) {
       pane.classList.remove('active');
     }
   });
-  clearInterval(statsTimer); clearInterval(logsTimer); clearInterval(quotaTimer); clearInterval(qPollTimer);
-  statsTimer = null; logsTimer = null; quotaTimer = null; qPollTimer = null;
+  clearInterval(statsTimer); clearInterval(logsTimer);
+  statsTimer = null; logsTimer = null;
   window.scrollTo(0, 0);   // 切页回顶部：否则沿用上一页的滚动偏移，短页面会直接落在底部
   if (name === 'models') loadModels();
   if (name === 'pools') loadPools();
@@ -1652,29 +1577,23 @@ function switchTab(name, el) {
   if (name === 'logs') { populateLogFilter(); loadDecisions(); logsTimer = setInterval(loadDecisions, 5000); }
   if (name === 'keys') loadKeys();
   if (name === 'accounts') loadAccounts();
-  if (name === 'quotas') loadQuotas();
   if (name === 'settings') loadPluginCenter();
 }
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab, t)));
 document.head.insertAdjacentHTML('beforeend', '<style>@keyframes paneIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}</style>');
 let statsTimer = null;
 let logsTimer = null;
-let quotaTimer = null;
-let qPollTimer = null;
 // 标签页不可见时暂停 5s 轮询（后台页签白白打后端），回前台按当前页签立即恢复
 // （null 守卫：重复 shown 事件不会叠加定时器）
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     clearInterval(statsTimer); statsTimer = null;
     clearInterval(logsTimer); logsTimer = null;
-    clearInterval(quotaTimer); quotaTimer = null;
-    clearInterval(qPollTimer); qPollTimer = null;
   } else {
     const cur = document.querySelector('.tab.active');
     const name = cur ? cur.dataset.tab : null;
     if (name === 'stats' && statsTimer === null) { loadStats(); statsTimer = setInterval(loadStats, 5000); }
     if (name === 'logs' && logsTimer === null) { populateLogFilter(); loadDecisions(); logsTimer = setInterval(loadDecisions, 5000); }
-    if (name === 'quotas' && quotaTimer === null) { loadQuotas(); quotaTimer = setInterval(loadQuotas, 60000); }
   }
 });
 // 触屏设备（手机/平板）不支持 HTML5 拖拽：启用「点一下上移一格」的替代排序交互
@@ -1737,7 +1656,7 @@ async function loadModels() {
     <div class="card provider-card" draggable="true" data-provider-drag="${esc(p.id)}" style="cursor:grab" title="拖拽排序供应商">
       <div class="card-head provider-head">
         <div>
-          <div class="card-title"><span class="drag-handle">⠿</span> ${esc(p.name)} ${provBadge(p.protocol)}<span class="pq-inline" data-pq-inline="${esc(p.id)}" title="套餐/余额余量（点击查看余量页签）" onclick="pqJump(event)"></span></div>
+          <div class="card-title"><span class="drag-handle">⠿</span> ${esc(p.name)} ${provBadge(p.protocol)}<span class="pq-inline" data-pq-inline="${esc(p.id)}"></span></div>
           <div class="card-sub mono">${esc(p.id)} · ${esc(p.base_url)}${p.proxy_url ? ` <span class="badge" style="background:rgba(175,82,222,.12);color:#7d26a8" title="代理: ${esc(p.proxy_url)}">🛡️ 代理</span>` : ''}</div>
         </div>
         <div class="btn-row">
@@ -5372,14 +5291,8 @@ async function savePluginConfig() {
 }
 refreshPluginState();
 
-/* ═══════════ 余量监控（五平台绑定 + 刷新 + cheackresult.json）═══════════ */
-let quotaBindings = [], quotaPlatforms = {}, quotaProviders = [], quotaEditingId = null, quotaSettingsCache = null, quotaProvAt = 0;
-// 余量三色分级：剩余 ≥50% 绿 / ≥20% 琥珀 / 其余红（与桌面版额度控制台一致）
-function qLevel(remaining) { return remaining >= 50 ? 'q-ok' : remaining >= 20 ? 'q-warn' : 'q-low'; }
-function qStatusChip(s) {
-  return ({ ok: '<span class="badge q-chip-ok">正常</span>', error: '<span class="badge q-chip-err">异常</span>',
-            unset: '<span class="badge q-chip-unset">未配置</span>', pending: '<span class="badge q-chip-unset">待获取</span>' })[s] || s;
-}
+/* ═══════════ 余量监控（卡片内联显示 + 供应商编辑弹窗配置；v2.22.7 起无独立页签）═══════════ */
+let quotaBindings = [], quotaPlatforms = {}, quotaProviders = [], quotaProvAt = 0;
 function qFmtNum(n) { return Number(n).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function qFmtReset(resetAt) {
   if (!resetAt) return '';
@@ -5388,7 +5301,6 @@ function qFmtReset(resetAt) {
   const h = Math.floor(diff / 3600), m = Math.floor((diff % 3600) / 60);
   return (h > 0 ? h + ' 小时 ' : '') + m + ' 分后重置';
 }
-function qTime(ts) { if (!ts) return '未获取'; const d = new Date(ts * 1000); const p = x => String(x).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
 
 /* ── 卡片头部内联余量（v2.22.6）：协议徽章右侧一句话显示，配置入口收进供应商编辑弹窗 ── */
 function pqFmtAbs(n) {
@@ -5418,15 +5330,10 @@ function provQuotaInlineHtml(b) {
   }
   if (s === 'error') return `<span class="pqi-item pqi-err" title="${esc((snap.error || '').slice(0, 160))}">⚠ 余量获取失败</span>`;
   if (s === 'unset') return `<span class="pqi-item pqi-warn" title="余量监控凭证未配置，在供应商编辑里完善">余量未配置</span>`;
-  return `<span class="pqi-item" title="等待轮询，或在余量页签点 ⟳ 立即查询">余量待刷新</span>`;
+  return `<span class="pqi-item" title="等待轮询，编辑供应商可手动保存立即查询">余量待刷新</span>`;
 }
-function pqJump(ev) {
-  ev.preventDefault();
-  const el = document.querySelector('.tab[data-tab="quotas"]');
-  if (el) switchTab('quotas', el);  // switchTab(name, el) 需要 el 高亮页签按钮
-}
-/* 卡片内联余量回填（v2.22.6）：loadModels/loadQuotas 两载入点调用；数据复用余量页签
-   quotaBindings，页签从未打开过时按 60s 节流自取一次 */
+/* 卡片内联余量回填（v2.22.6）：loadModels 载入点 + pqSyncBindings 同步点调用；
+   数据取 /admin/quota/bindings，从未取过时按 60s 节流自取一次 */
 async function decorateProvQuota() {
   if (!quotaBindings.length && Date.now() - quotaProvAt > 60000) {
     quotaProvAt = Date.now();
@@ -5442,9 +5349,19 @@ async function decorateProvQuota() {
     if (el.__lastHtml !== html) { el.__lastHtml = html; el.innerHTML = html; }  // 内容未变零写入
   });
 }
+async function pqSyncBindings() {
+  // 编辑弹窗保存/停用/解除后重拉绑定三缓存并回填卡片内联（v2.22.7 起页签删除，此为唯一刷新通道）
+  const d = await api('/admin/quota/bindings');
+  if (d) {
+    quotaBindings = d.bindings || [];
+    if (d.platforms) quotaPlatforms = d.platforms;
+    if (d.providers) quotaProviders = d.providers;
+  }
+  decorateProvQuota();
+}
 
 /* ── 供应商编辑弹窗「套餐/余额监控」区（v2.22.6）：勾选开启随「保存」创建/更新绑定并立即查询，
-   取消勾选随保存停用（凭证保留，删除走 🗑/余量页签）；新增供应商无 id 不可绑，区块隐藏 ── */
+   取消勾选随保存停用（凭证保留，🗑 解除绑定）；新增供应商无 id 不可绑，区块隐藏 ── */
 async function pqEnsureBase() {
   if (!Object.keys(quotaPlatforms).length || !quotaProviders.length) {
     const d = await api('/admin/quota/bindings');
@@ -5511,11 +5428,11 @@ async function pqSaveFromEdit(pid) {
   const b = window._pqqBinding;
   const on = document.getElementById('pqq-on') && document.getElementById('pqq-on').checked;
   if (!on && !b) return true;   // 未开启且无绑定：无事发生
-  if (!on && b) {               // 取消勾选 = 停用（凭证保留；删除走 🗑/余量页签）
+  if (!on && b) {               // 取消勾选 = 停用（凭证保留；删除走 🗑）
     const d0 = await api('/admin/quota/bindings/' + b.id, { method: 'PUT', body: JSON.stringify({ platform: b.platform, enabled: false }) });
     if (!d0) return false;
     toast('余量监控已停用');
-    await loadQuotas();
+    await pqSyncBindings();
     return true;
   }
   const mode = document.getElementById('pqq-mode').value;
@@ -5549,7 +5466,7 @@ async function pqSaveFromEdit(pid) {
   toast(r.status === 'ok' ? '余量监控已保存并查询'
        : r.status === 'unset' ? '余量监控已保存（凭证未配齐：' + (r.error || '') + '）'
        : '余量监控已保存，但查询失败：' + (r.error || ''), r.status !== 'ok');
-  await loadQuotas();
+  await pqSyncBindings();
   return true;
 }
 async function pqDeleteFromEdit() {
@@ -5563,57 +5480,8 @@ async function pqDeleteFromEdit() {
     document.getElementById('pqq-state').textContent = '未开启';
     document.getElementById('pqq-del').style.display = 'none';
     toast('已解除绑定');
-    await loadQuotas();
+    await pqSyncBindings();
   }
-}
-
-async function loadQuotas() {
-  const d = await api('/admin/quota/bindings');
-  if (!d) return;
-  quotaBindings = d.bindings || []; quotaPlatforms = d.platforms || {}; quotaProviders = d.providers || [];
-  renderQuotas();
-  decorateProvQuota();  // 卡片内联余量随余量刷新同步（v2.22.6）
-}
-
-function renderQuotas() {
-  const box = document.getElementById('quota-list');
-  if (!quotaBindings.length) {
-    box.innerHTML = '<div class="hint" style="padding:24px 4px">暂无绑定。点右上角「＋ 添加余量绑定」：选一个平台（共 5 个），凭证从已有供应商里选或手动填——千帆需另填百度智能云 AK/SK，小米需填账号 userId + passToken。</div>';
-    return;
-  }
-  box.innerHTML = '<div class="q-grid">' + quotaBindings.map(b => {
-    const s = b.snapshot || {}, plat = quotaPlatforms[b.platform] || {};
-    const src = b.source === 'provider' ? ('供应商: ' + esc(b.provider_name || b.provider_id || '?')) : '手动填写';
-    let body = '';
-    if (s.status === 'ok' && plat.kind === 'balance') {
-      body = `<div class="q-balance"><span class="q-sym">${esc(s.symbol || '')}</span><span class="q-num">${s.balance == null ? '--' : qFmtNum(s.balance)}</span></div>`
-           + `<div class="q-sub">${esc(s.sub || '')}${s.available === false ? ' · <b style="color:var(--red,#e5484d)">⚠ 账户不可用</b>' : ''}</div>`;
-    } else if (s.status === 'ok' && Array.isArray(s.bars) && s.bars.length) {
-      body = s.bars.map(bar => `
-        <div class="q-bar">
-          <div class="q-bar-top"><span>${esc(bar.label)}</span><span class="q-pct ${qLevel(bar.remaining_pct)}">剩余 ${Math.round(bar.remaining_pct)}%</span></div>
-          <div class="q-track"><div class="q-fill ${qLevel(bar.remaining_pct)}" style="width:${bar.used_pct}%"></div></div>
-          <div class="q-bar-sub"><span>${esc(bar.detail || '已用 ' + Math.round(bar.used_pct) + '%')}</span><span>${esc(qFmtReset(bar.reset_at))}</span></div>
-        </div>`).join('');
-    } else if (s.status !== 'ok') {
-      body = `<div class="q-err">${esc(s.error || '尚未获取，点 ⟳ 立即查询')}</div>`;
-    }
-    return `
-    <div class="q-card ${b.enabled ? '' : 'q-disabled'}">
-      <div class="q-head">
-        <span class="badge q-plat">${esc(plat.label || b.platform)}</span>
-        <b class="q-name" title="${esc(b.name)}">${esc(b.name)}</b>
-        ${qStatusChip(s.status)}
-        <span class="q-spacer"></span>
-        <button class="q-act" title="立即刷新" onclick="qRefreshOne(${b.id})">⟳</button>
-        <button class="q-act" title="编辑" onclick="showQuotaModal(${b.id})">✎</button>
-        <button class="q-act" title="${b.enabled ? '停用' : '启用'}" onclick="qToggle(${b.id},${b.enabled ? 0 : 1})">${b.enabled ? '⏸' : '▶'}</button>
-        <button class="q-act q-del" title="删除" onclick="qDel(${b.id},'${esc(b.name).replace(/'/g, '&#39;')}')">🗑</button>
-      </div>
-      <div class="q-meta">${s.plan ? esc(s.plan) + ' · ' : ''}来源 ${esc(src)} · ${qTime(s.fetched_at)}</div>
-      ${body}
-    </div>`;
-  }).join('') + '</div>';
 }
 
 function qExtraFields(plat, cur) {
@@ -5639,160 +5507,10 @@ function qExtraFields(plat, cur) {
   }).join('');
 }
 
-function qOnPlatformChange() {
-  const p = quotaPlatforms[document.getElementById('qb-platform').value] || {};
-  const cur = window._qbCurExtra || {};
-  document.getElementById('qb-extra').innerHTML = qExtraFields(p, cur);
-  document.getElementById('qb-note').textContent = p.note || '';
-}
+/* v2.22.7：余量页签专属的绑定弹窗/刷新/设置函数与 q- 卡片样式注入整组删除——
+   绑定的新建/编辑/停用/删除/刷新入口全部收敛到供应商编辑弹窗 pqq-section */
 
-function qOnSourceChange() {
-  const src = document.getElementById('qb-source').value;
-  document.getElementById('qb-provider-wrap').classList.toggle('hidden', src !== 'provider');
-  document.getElementById('qb-key-wrap').classList.toggle('hidden', src !== 'manual');
-}
-
-function showQuotaModal(id) {
-  quotaEditingId = id || null;
-  const b = id ? quotaBindings.find(x => x.id === id) : null;
-  document.getElementById('qb-title').textContent = b ? '编辑余量绑定 #' + id : '添加余量绑定';
-  document.getElementById('qb-submit').textContent = b ? '保存并查询' : '创建并查询';
-  // 平台下拉
-  const platSel = document.getElementById('qb-platform');
-  platSel.innerHTML = Object.entries(quotaPlatforms).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
-  // 供应商下拉
-  const provSel = document.getElementById('qb-provider');
-  provSel.innerHTML = quotaProviders.length
-    ? quotaProviders.map(p => `<option value="${esc(p.id)}">${esc(p.name)}（${esc(p.id)}）</option>`).join('')
-    : '<option value="">（暂无供应商，请改手动填写）</option>';
-  platSel.value = b ? b.platform : (Object.keys(quotaPlatforms)[0] || '');
-  document.getElementById('qb-name').value = b ? b.name : '';
-  document.getElementById('qb-source').value = b ? b.source : 'provider';
-  document.getElementById('qb-base').value = b ? (b.base_url || '') : '';
-  document.getElementById('qb-enabled').value = b ? (b.enabled ? '1' : '0') : '1';
-  document.getElementById('qb-key').value = '';
-  window._qbCurExtra = b ? (b.extra || {}) : {};
-  qOnSourceChange(); qOnPlatformChange();
-  document.getElementById('overlay-quotabind').classList.add('show');
-}
-
-async function submitQuotaBind(ev) {
-  ev.preventDefault();
-  const platform = document.getElementById('qb-platform').value;
-  const meta = quotaPlatforms[platform] || {};
-  const extra = {};
-  (meta.requires || []).concat(meta.optional || []).forEach(k => {
-    const el = document.getElementById('qb-x-' + k);
-    if (el && el.value.trim()) extra[k] = el.value.trim();
-  });
-  const body = {
-    platform, name: document.getElementById('qb-name').value.trim(),
-    source: document.getElementById('qb-source').value,
-    enabled: document.getElementById('qb-enabled').value === '1',
-    base_url: document.getElementById('qb-base').value.trim(), extra,
-  };
-  if (body.source === 'provider') body.provider_id = document.getElementById('qb-provider').value;
-  else { const k = document.getElementById('qb-key').value.trim(); if (k) body.api_key = k; }
-  let d;
-  if (quotaEditingId) d = await api('/admin/quota/bindings/' + quotaEditingId, { method: 'PUT', body: JSON.stringify(body) });
-  else d = await api('/admin/quota/bindings', { method: 'POST', body: JSON.stringify(body) });
-  if (!d) return;
-  closeModal('overlay-quotabind');
-  const r = d.result || {};
-  toast(r.status === 'ok' ? '已保存，查询成功' : r.status === 'unset' ? '已保存（凭证未配齐：' + (r.error || '') + '）' : '已保存，但查询失败：' + (r.error || ''), r.status !== 'ok');
-  loadQuotas();
-}
-
-async function qDel(id, name) {
-  if (!confirm('删除余量绑定「' + name + '」？其历史记录一并删除。')) return;
-  if (await api('/admin/quota/bindings/' + id, { method: 'DELETE' })) { toast('已删除'); loadQuotas(); }
-}
-
-async function qToggle(id, enabled) {
-  const b = quotaBindings.find(x => x.id === id); if (!b) return;
-  if (await api('/admin/quota/bindings/' + id, { method: 'PUT', body: JSON.stringify({ platform: b.platform, enabled }) })) { toast(enabled ? '已启用' : '已停用'); loadQuotas(); }
-}
-
-async function qRefreshOne(id) {
-  toast('查询中…');
-  const d = await api('/admin/quota/bindings/' + id + '/refresh', { method: 'POST' });
-  if (d) { const r = d.result || {}; toast(r.status === 'ok' ? '查询成功' : (r.error || r.status), r.status !== 'ok'); loadQuotas(); }
-}
-
-function qRefreshAll() {
-  toast('已触发全部刷新…');
-  api('/admin/quota/refresh', { method: 'POST', body: '{}' }).then(d => {
-    if (!d) return;
-    clearInterval(qPollTimer);
-    let n = 0;
-    qPollTimer = setInterval(() => { loadQuotas(); if (++n >= 15) { clearInterval(qPollTimer); qPollTimer = null; } }, 2000);
-  });
-}
-
-async function qOpenSettings() {
-  const d = await api('/admin/quota/settings');
-  if (!d) return;
-  quotaSettingsCache = d.settings || {};
-  document.getElementById('qs-enabled').value = quotaSettingsCache.enabled === false ? '0' : '1';
-  document.getElementById('qs-interval').value = quotaSettingsCache.interval_minutes || 30;
-  document.getElementById('qs-circuit').value = quotaSettingsCache.circuit_enabled === false ? '0' : '1';
-  document.getElementById('qs-server').value = quotaSettingsCache.server_enabled === false ? '0' : '1';
-  document.getElementById('qs-port').value = quotaSettingsCache.port || 8655;
-  document.getElementById('qs-host').value = quotaSettingsCache.host || '0.0.0.0';
-  document.getElementById('qs-token').value = '';
-  document.getElementById('overlay-quotaset').classList.add('show');
-}
-
-async function submitQuotaSettings(ev) {
-  ev.preventDefault();
-  const body = {
-    enabled: document.getElementById('qs-enabled').value === '1',
-    interval_minutes: parseInt(document.getElementById('qs-interval').value || '30', 10),
-    circuit_enabled: document.getElementById('qs-circuit').value === '1',
-    server_enabled: document.getElementById('qs-server').value === '1',
-    port: parseInt(document.getElementById('qs-port').value || '8655', 10),
-    host: document.getElementById('qs-host').value.trim() || '0.0.0.0',
-  };
-  const tk = document.getElementById('qs-token').value.trim();
-  if (tk) body.token = tk;
-  const d = await api('/admin/quota/settings', { method: 'PUT', body: JSON.stringify(body) });
-  if (!d) return;
-  closeModal('overlay-quotaset');
-  toast(d.note ? '已保存；' + d.note : '已保存并生效');
-}
-
-// 余量卡片局部样式（q- 前缀，避免与既有类冲突）
-document.head.insertAdjacentHTML('beforeend', `
-<style>
-.q-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
-.q-card{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--card,rgba(255,255,255,.03))}
-.q-card.q-disabled{opacity:.55}
-.q-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.q-name{font-size:14px;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.q-spacer{flex:1}
-.q-act{border:none;background:transparent;cursor:pointer;font-size:14px;padding:2px 4px;border-radius:6px;color:inherit;opacity:.75}
-.q-act:hover{opacity:1;background:rgba(128,128,128,.15)}
-.q-act.q-del:hover{background:rgba(229,72,77,.18)}
-.q-meta{font-size:12px;color:var(--muted);margin:6px 0 10px}
-.q-plat{background:rgba(64,150,238,.16);color:#6cb0ff}
-.q-chip-ok{background:rgba(48,164,108,.18);color:#3fce85}
-.q-chip-err{background:rgba(229,72,77,.18);color:#ff7d81}
-.q-chip-unset{background:rgba(128,128,128,.18);color:var(--muted)}
-.q-bar{margin:10px 0}
-.q-bar-top{display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px}
-.q-pct{font-weight:600}
-.q-track{height:8px;border-radius:99px;background:rgba(128,128,128,.18);overflow:hidden}
-.q-fill{height:100%;border-radius:99px;transition:width .3s var(--ease-out)}
-.q-fill.q-ok,.q-pct.q-ok{color:#3fce85}.q-fill.q-ok{background:#3fce85}
-.q-fill.q-warn{background:#f5a623}.q-pct.q-warn{color:#f5a623}
-.q-fill.q-low{background:#e5484d}.q-pct.q-low{color:#ff7d81}
-.q-bar-sub{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:4px}
-.q-balance{display:flex;align-items:baseline;gap:6px;margin:8px 0 4px}
-.q-sym{font-size:18px;color:var(--muted)}
-.q-num{font-size:28px;font-weight:700;font-family:var(--mono)}
-.q-sub{font-size:12.5px;color:var(--muted)}
-.q-err{font-size:13px;color:#ff7d81;margin-top:8px;word-break:break-all}
-</style>`);
+// v2.22.7：余量页签卡片 q- 局部样式注入块已随页签删除（pqi/pqx 样式在 <head> 常驻 CSS）
 </script>
 </body>
 </html>

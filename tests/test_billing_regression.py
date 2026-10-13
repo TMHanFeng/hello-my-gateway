@@ -2859,11 +2859,22 @@ def main():
         check("T45h5 _epoch 三形态(毫秒/秒/剩余时长)",
               qp._epoch(1791789786467) == 1791789786.467 and qp._epoch(1760004000) == 1760004000
               and abs(qp._epoch(60) - _t045 - 60) < 5, None)
-        check("T45i 双面板余量页签静态接线(按钮/pane/弹窗/渲染函数)",
-              all(s in _hf for s in ('data-tab="quotas"', 'id="pane-quotas"', 'id="overlay-quotabind"',
-                                     'id="overlay-quotaset"', "function renderQuotas", "function loadQuotas"))
-              and all(s in _idx for s in ('data-tab="quotas"', 'id="tab-quotas"', 'id="overlay-quotabind"',
-                                          'id="overlay-quotaset"', "function renderQuotas", "function loadQuotas")), None)
+        # ===== T45i（v2.22.5→v2.22.7）余量页签已删除：显示内联卡片、配置在编辑弹窗，共享函数保留 =====
+        check("T45i 双面板余量页签零残留+共享函数保留(tab/pane/弹窗/渲染/刷新设置全删, qFmt/qExtraFields/pqSyncBindings 留)",
+              all(s not in _hf for s in ('data-tab="quotas"', 'id="pane-quotas"', 'id="quota-list"',
+                                         'id="overlay-quotabind"', 'id="overlay-quotaset"',
+                                         "function renderQuotas", "async function loadQuotas",
+                                         "function showQuotaModal", "function qRefreshAll",
+                                         "async function qOpenSettings", "function pqJump"))
+              and all(s not in _idx for s in ('data-tab="quotas"', 'id="tab-quotas"', 'id="quota-list"',
+                                              'id="overlay-quotabind"', 'id="overlay-quotaset"',
+                                              "function renderQuotas", "async function loadQuotas",
+                                              "function showQuotaModal", "function qRefreshAll",
+                                              "async function qOpenSettings", "function pqJump"))
+              and all(s in _hf for s in ("function qExtraFields", "function qFmtNum", "function qFmtReset",
+                                         "async function pqSyncBindings", "await pqSyncBindings();"))
+              and all(s in _idx for s in ("function qExtraFields", "function qFmtNum", "function qFmtReset",
+                                          "async function pqSyncBindings", "await pqSyncBindings();")), None)
 
         # ===== T45j（v2.22.5）供应商熔断联动：余量耗尽 fail-close + reset_at/回升自愈 + 开关旁路 =====
         # 夹具：zzark(zzcirc 池/circ-a 模型，专用大额度夹具防既有 token 配额抢先拒绝) + deepseek 绑定(base_url=mock)。
@@ -2935,34 +2946,38 @@ def main():
         r = chat("zzcirc", content="hi")
         check("T45j10 删除绑定即解除熔断(200)", r.status_code == 200, r.status_code)
 
-        # ===== T45k（v2.22.5→v2.22.6）双面板静态接线：熔断开关/原因码/卡片内联余量+编辑弹窗监控区 =====
-        check("T45k1 双面板熔断开关+原因码在位(qs-circuit/设置读写/provider_quota_exhausted chip+detail)",
-              all(s in _hf for s in ('id="qs-circuit"', "quotaSettingsCache.circuit_enabled",
-                                     "circuit_enabled: document.getElementById('qs-circuit')",
-                                     "provider_quota_exhausted: ['余量熔断'", "case 'provider_quota_exhausted':"))
-              and all(s in _idx for s in ('id="qs-circuit"', "quotaSettingsCache.circuit_enabled",
-                                          "circuit_enabled: document.getElementById('qs-circuit')",
-                                          "provider_quota_exhausted: ['余量熔断'", "case 'provider_quota_exhausted':")), None)
+        # ===== T45k（v2.22.6→v2.22.7）双面板静态接线：原因码/卡片内联余量+编辑弹窗监控区 =====
+        # v2.22.7：余量页签删除后熔断开关 UI（overlay-quotaset/qs-circuit）一并移除——后端默认开启，
+        # 端点读写由 T45j8/T45j9 覆盖；面板侧仅保留调用记录原因码 chip
+        check("T45k1 双面板熔断原因码 chip 在位(设置 UI 已删/provider_quota_exhausted chip+detail)",
+              all(s in _hf for s in ("provider_quota_exhausted: ['余量熔断'", "case 'provider_quota_exhausted':"))
+              and all(s in _idx for s in ("provider_quota_exhausted: ['余量熔断'", "case 'provider_quota_exhausted':"))
+              and all(s not in _hf for s in ('id="qs-circuit"', "quotaSettingsCache"))
+              and all(s not in _idx for s in ('id="qs-circuit"', "quotaSettingsCache")), None)
         # v2.22.6：卡片外层「套餐/余额监控」区块取消——徽章右侧内联一句话（剩余余额 / bar 已用/总量），
         # 配置入口整体迁入供应商编辑弹窗（pqq-section），旧区块渲染链与独立二级弹窗必须无残留
-        check("T45k2 双面板卡片内联余量在位(pq-inline 挂载点/内联渲染/bars 绝对值+余额两形态/两载入点)",
+        check("T45k2 双面板卡片内联余量在位(pq-inline 挂载点/内联渲染/bars 绝对值+余额两形态/载入+同步点)",
               all(s in _hf for s in ("data-pq-inline=", "function provQuotaInlineHtml", "function pqFmtAbs",
                                      "剩余余额：", "async function decorateProvQuota",
                                      "[data-pq-inline]",
                                      "decorateProvQuota();  // 卡片头部内联余量（v2.22.6，fire-and-forget）",
-                                     "decorateProvQuota();  // 卡片内联余量随余量刷新同步（v2.22.6）"))
+                                     "async function pqSyncBindings"))
               and all(s in _idx for s in ("data-pq-inline=", "function provQuotaInlineHtml", "function pqFmtAbs",
                                           "剩余余额：", "async function decorateProvQuota",
                                           "[data-pq-inline]",
                                           "decorateProvQuota();  // 卡片头部内联余量（v2.22.6，fire-and-forget）",
-                                          "decorateProvQuota();  // 卡片内联余量随余量刷新同步（v2.22.6）")), None)
-        check("T45k3 双面板旧区块/独立二级弹窗零残留(prov-quota-block/pqf-/pq-chip/overlay-quotaprov/showProvQuotaModal/refreshProvQuota)",
+                                          "async function pqSyncBindings")), None)
+        check("T45k3 双面板旧区块/独立二级弹窗/页签零残留(prov-quota-block/pqf-/pq-chip/quotaprov/quotabind/quotaset/页签按钮)",
               all(s not in _hf for s in ("prov-quota-block", "pqb-", "pqf-ok", "pq-chip", "data-pq-reset",
                                          'id="overlay-quotaprov"', "showProvQuotaModal", "submitProvQuotaModal",
-                                         "refreshProvQuota", "pqq-enabled", 'id="pqq-title"'))
+                                         "refreshProvQuota", "pqq-enabled", 'id="pqq-title"',
+                                         'id="overlay-quotabind"', 'id="overlay-quotaset"',
+                                         'id="qb-name"', "q-chip-ok", "submitQuotaBind", "qRefreshOne"))
               and all(s not in _idx for s in ("prov-quota-block", "pqb-", "pqf-ok", "pq-chip", "data-pq-reset",
                                               'id="overlay-quotaprov"', "showProvQuotaModal", "submitProvQuotaModal",
-                                              "refreshProvQuota", "pqq-enabled", 'id="pqq-title"')), None)
+                                              "refreshProvQuota", "pqq-enabled", 'id="pqq-title"',
+                                              'id="overlay-quotabind"', 'id="overlay-quotaset"',
+                                              'id="qb-name"', "q-chip-ok", "submitQuotaBind", "qRefreshOne")), None)
         check("T45k4 双面板编辑弹窗监控区接线(pqq-section 主开关/回填/随保存提交/停用/解除+custom 模式保留)",
               all(s in _hf for s in ('id="pqq-section"', 'id="pqq-on"', 'id="pqq-fields"', 'id="pqq-params"',
                                      "function pqFillEditSection", "function pqSaveFromEdit", "function pqDeleteFromEdit",
