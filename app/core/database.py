@@ -1736,6 +1736,16 @@ async def set_mimo_credentials(binding_id: int, service_cookie: str, pass_token:
         await _commit(db)
 
 
+async def set_quota_params(binding_id: int, params_raw: str):
+    """自定义脚本 updated_params 原样写回（v2.22.10）：不解析不过滤，与 params_raw
+    落库口径一致（R6）；调用方保证与原值不同才写，这里不做比较。"""
+    async with _maybe_lock():
+        db = await _get_conn()
+        await db.execute("UPDATE quota_bindings SET params_raw = ?, updated_at = ? WHERE id = ?",
+                         (params_raw, time.time(), binding_id))
+        await _commit(db)
+
+
 async def trim_quota_history(max_age_days: int = 30):
     cutoff = time.time() - max_age_days * 86400
     async with _maybe_lock():

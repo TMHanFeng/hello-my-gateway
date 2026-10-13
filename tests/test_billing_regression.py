@@ -2989,18 +2989,20 @@ def main():
                                           "function pqOnToggle", "body.params_raw = raw",
                                           "pqFillEditSection(id);", "await pqSaveFromEdit(editingProviderId)",
                                           "if (_pqs) _pqs.style.display = 'none';")), None)
-        # ===== T45l（v2.22.5）自定义脚本绑定：params_raw 原样落库不解析（R5/R6）+ 脱敏 + scripts 端点 =====
+        # ===== T45l（v2.22.5→v2.22.10）自定义脚本绑定：params_raw 原样落库不解析（R5/R6）+ 脱敏 + scripts 端点 =====
         r = httpx.get(f"{BASE}/admin/quota/scripts", headers=ADMIN, timeout=15)
-        check("T45l1 scripts 扫描端点(空目录返回空列表)",
-              r.status_code == 200 and (r.json().get("scripts") or []) == [], r.text[:60])
+        _sc45 = sorted(s.get("id") or "" for s in (r.json().get("scripts") or []))
+        check("T45l1 scripts 扫描端点(桥接脚本在列,id=文件名词干)",
+              r.status_code == 200 and "quota_console_8766" in _sc45
+              and all(not x.startswith("_") for x in _sc45), _sc45)
         _RAW45 = "userId:1234567;passToken:V1:abc;weird_key=:;另一个=值;"
         r = httpx.post(f"{BASE}/admin/quota/bindings", headers=ADMIN,
                        json={"platform": "custom", "name": "zz-custom", "source": "provider",
                              "provider_id": "zzark", "script_id": "xiaomi", "params_raw": _RAW45}, timeout=30)
         _jc = (r.json() or {})
         _rc = _jc.get("result") or {}
-        check("T45l2 custom 建绑定即查(执行器未启用 unset 文案)",
-              r.status_code == 200 and _rc.get("status") == "unset" and "执行器未启用" in (_rc.get("error") or ""),
+        check("T45l2 custom 建绑定即查(脚本不存在 error 文案,执行器已落地)",
+              r.status_code == 200 and _rc.get("status") == "error" and "脚本不存在" in (_rc.get("error") or ""),
               (r.status_code, _rc.get("status"), _rc.get("error")))
         _bid_cu = _jc.get("id")
         _dbrow = DB.execute("SELECT script_id, params_raw FROM quota_bindings WHERE id=?", (_bid_cu,)).fetchone()
@@ -3023,6 +3025,96 @@ def main():
                              "provider_id": "zzark"}, timeout=15)
         check("T45l6 custom 缺 script_id 400", r.status_code == 400, r.status_code)
         httpx.delete(f"{BASE}/admin/quota/bindings/{_bid_cu}", headers=ADMIN, timeout=15)
+
+        # ===== T47（v2.22.10）自定义脚本执行器落地：spawn 契约/归一化/updated_params 写回 =====
+        # 临时脚本写进 REPO 真目录（执行器按代码侧 PROJECT_ROOT 定位，不随 TEST_HOME 重定向）；
+        # zztest47_ 前缀防撞真实脚本，段首自愈清理上次异常残留。
+        import app.core.quota_providers as qp47
+        _qdir47 = os.path.join(REPO, "scripts", "quota_providers")
+        for _f in [f for f in os.listdir(_qdir47) if f.startswith("zztest47_")]:
+            os.remove(os.path.join(_qdir47, _f))
+        def _wq47(name, body):
+            with open(os.path.join(_qdir47, name), "w", encoding="utf-8") as fh:
+                fh.write(body)
+        _wq47("zztest47_echo.py",
+              "import json, sys\n"
+              "print(json.dumps({'status': 'ok', 'balance': 1.5, 'symbol': '\\u00a5',\n"
+              "                  'sub': 'echo=' + (sys.argv[1] if len(sys.argv) > 1 else ''),\n"
+              "                  'updated_params': 'userId:999;'}, ensure_ascii=False))\n")
+        _wq47("zztest47_bad.py", "print('not-json')\n")
+        _wq47("zztest47_exit.py", "import sys; sys.stderr.write('boom-detail'); sys.exit(3)\n")
+        _wq47("zztest47_slow.py", "import time; time.sleep(120)\n")
+        c = json.load(open(os.path.join(TEST_HOME, "config.json"), encoding="utf-8"))
+        c.setdefault("quota_monitor", {})["script_timeout"] = 3  # 超时用例提速（默认 30 秒）
+        json.dump(c, open(os.path.join(TEST_HOME, "config.json"), "w", encoding="utf-8"),
+                  ensure_ascii=False, indent=2)
+        _n47a = qp47._normalize_custom_output(
+            {"bars": [{"label": "窗口", "remaining_pct": 150, "reset_at": "bad", "detail": "x"},
+                      {"used_pct": 30}],
+             "balance": "12.5", "symbol": "¥", "available": True})
+        check("T47a 归一化(夹紧/互补换算/坏reset_at置None/余额强转/available透传)",
+              _n47a["status"] == "ok" and _n47a["bars"][0]["remaining_pct"] == 100.0
+              and _n47a["bars"][0]["used_pct"] == 0.0 and _n47a["bars"][0]["reset_at"] is None
+              and _n47a["bars"][1] == {"label": "额度", "used_pct": 30.0, "remaining_pct": 70.0,
+                                       "reset_at": None, "detail": None}
+              and _n47a["balance"] == 12.5 and _n47a["available"] is True, _n47a)
+        _n47b = [qp47._normalize_custom_output(x) for x in
+                 ("nope", {"status": "loading"}, {"status": "weird"}, {"error": "boom"},
+                  {}, {"status": "unset"}, {"bars": "x"})]
+        check("T47b 归一化异常路径(非对象/loading/未知status/带error/ok无数据/bars非数组全error;unset放行)",
+              [x["status"] for x in _n47b] == ["error"] * 5 + ["unset", "error"],
+              [x["status"] for x in _n47b])
+        r = httpx.post(f"{BASE}/admin/quota/bindings", headers=ADMIN,
+                       json={"platform": "custom", "name": "zz-cust-echo", "source": "provider",
+                             "provider_id": "zzark", "script_id": "zztest47_echo",
+                             "params_raw": "hello:world;"}, timeout=60)
+        _j47 = r.json() or {}
+        _r47 = _j47.get("result") or {}
+        _bid47 = _j47.get("id")
+        check("T47c 执行器端到端(参数串原样透传 argv[1]/余额归一化)",
+              r.status_code == 200 and _r47.get("status") == "ok" and _r47.get("balance") == 1.5
+              and "hello:world" in (_r47.get("sub") or ""), (r.status_code, _r47))
+        _p47 = DB.execute("SELECT params_raw FROM quota_bindings WHERE id=?", (_bid47,)).fetchone()
+        check("T47d updated_params 原样写回绑定(R6 不解析不过滤)",
+              _p47 and _p47[0] == "userId:999;", _p47[0] if _p47 else None)
+        r = httpx.get(f"{BASE}/admin/quota/bindings", headers=ADMIN, timeout=15)
+        _row47 = next((b for b in r.json().get("bindings") or [] if b.get("id") == _bid47), {})
+        check("T47e 写回后 view 脱敏跟进(has_params 回显新 params)",
+              _row47.get("has_params") is True, _row47.get("has_params"))
+        _file47 = {}
+        try:
+            with open(os.path.join(TEST_HOME, "cheackresult.json"), encoding="utf-8") as fh:
+                _file47 = json.load(fh)
+        except Exception:
+            pass
+        _fb47 = next((b for b in (_file47.get("bindings") or []) if b.get("id") == _bid47), {})
+        check("T47h cheackresult.json 携带快照字段(payload 已是 dict 不可二次 loads 老坑回归)",
+              _fb47.get("balance") == 1.5 and _fb47.get("status") == "ok", _fb47)
+        for _sid47, _tag47 in (("zztest47_bad", "不是合法 JSON"),
+                               ("zztest47_exit", "boom-detail"),
+                               ("zztest47_slow", "超时"),
+                               ("../main", "非法")):
+            r = httpx.post(f"{BASE}/admin/quota/bindings", headers=ADMIN,
+                           json={"platform": "custom", "name": "zz-cust-" + _sid47.replace(".", ""),
+                                 "source": "provider", "provider_id": "zzark",
+                                 "script_id": _sid47}, timeout=60)
+            _j47f = r.json() or {}
+            _re47 = _j47f.get("result") or {}
+            check(f"T47f[{_sid47}] 失败归一化({_tag47})",
+                  r.status_code == 200 and _re47.get("status") == "error"
+                  and _tag47 in (_re47.get("error") or ""),
+                  (r.status_code, _re47.get("status"), (_re47.get("error") or "")[:100]))
+            if _j47f.get("id"):
+                httpx.delete(f"{BASE}/admin/quota/bindings/{_j47f['id']}", headers=ADMIN, timeout=15)
+        import importlib.util as _ilu47
+        _spec47 = _ilu47.spec_from_file_location("zzqc8766", os.path.join(_qdir47, "quota_console_8766.py"))
+        _qc47 = _ilu47.module_from_spec(_spec47)
+        _spec47.loader.exec_module(_qc47)
+        check("T47g 桥接脚本参数解析(name:value; 首冒号切/空段与无冒号段忽略)",
+              _qc47.parse_params("a:1;b:x:y; ;d=1;") == {"a": "1", "b": "x:y"}, None)
+        for _f in [f for f in os.listdir(_qdir47) if f.startswith("zztest47_")]:
+            os.remove(os.path.join(_qdir47, _f))
+        httpx.delete(f"{BASE}/admin/quota/bindings/{_bid47}", headers=ADMIN, timeout=15)
 
         # ===== T46（v2.22.9，自旧仓 v2.16.9 移植）非管理员 Key 用量历史 + 统计首开并行/嵌套池改版/筛选守卫/增量字段 =====
         # 坑：Key 名勿用 zzkey9/zzkey10（T25 账号绑定区 mkkey 已占用，同名行 allowed_pools=["zzsw"]）；

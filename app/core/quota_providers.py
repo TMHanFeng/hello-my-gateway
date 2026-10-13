@@ -20,6 +20,8 @@ import asyncio
 import json
 import logging
 import os
+import re
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -29,7 +31,7 @@ import httpx
 
 from app.core import database as db
 from app.core.config import load_config
-from app.core.paths import QUOTA_RESULT_PATH
+from app.core.paths import PROJECT_ROOT, QUOTA_RESULT_PATH
 
 logger = logging.getLogger(__name__)
 
@@ -653,6 +655,125 @@ FETCHERS = {"minimax": fetch_minimax, "zhipu": fetch_zhipu, "mimo": fetch_mimo,
             "openrouter": fetch_openrouter}
 
 
+# ── 自定义脚本执行器（v2.22.10，M6 落地）──────────────────────────────
+# 契约（与面板文案一致）：脚本放 scripts/quota_providers/（文件名即 script_id），
+# 调用 `<当前解释器> <脚本> "<params_raw>"`——参数串原样作 argv[1] 透传，网关不解析
+# 不过滤（R6）；cwd=仓库根；stdout 约定为单个 JSON 对象（结构同内置平台归一化口径），
+# stderr 仅诊断；异常/超时/退出码非 0/输出非 JSON 一律归一化为 error；
+# 脚本可回传 updated_params 字符串，网关原样写回绑定（refresh_binding 落库）。
+
+CUSTOM_SCRIPT_DIR = PROJECT_ROOT / "scripts" / "quota_providers"
+_SCRIPT_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")  # fullmatch：杜绝 ../ 穿越
+
+
+def _custom_script_timeout() -> float:
+    """脚本超时秒数（config quota_monitor.script_timeout，默认 30，夹在 3~300）。
+    回归套件在 TEST_HOME 配置里调小做超时用例。"""
+    raw = (load_config().get("quota_monitor") or {}).get("script_timeout", 30)
+    try:
+        return _clamp(float(raw), 3.0, 300.0)
+    except (TypeError, ValueError):
+        return 30.0
+
+
+def _normalize_custom_output(j) -> dict:
+    """脚本 stdout JSON → 归一化结构（口径对齐内置平台：bars 型 used/remaining 双值
+    0~100 保留 1 位、reset_at 统一秒或 None；balance 型 balance/symbol/sub/available）。
+    status 白名单 ok/error/unset；loading 与未知值一律按 error 落库——熔断只认 ok 快照，
+    宁可显错不误判。单条 bars 坏数据跳过不拖垮整份。"""
+    if not isinstance(j, dict):
+        return _res("error", error="脚本输出必须是 JSON 对象")
+    status = str(j.get("status") or "").strip().lower()
+    if not status:
+        status = "error" if j.get("error") else "ok"  # 省略 status：有 error 文案即失败
+    if status == "loading":
+        return _res("error", error="脚本回传 loading（上游首轮查询未完成，等下轮自动恢复）")
+    if status not in ("ok", "error", "unset"):
+        return _res("error", error=f"脚本回传未知 status: {status}")
+    out = _res(status, plan=str(j.get("plan") or ""), error=str(j.get("error") or ""))
+    bars_in = j.get("bars")
+    if bars_in is not None and not isinstance(bars_in, list):
+        out["status"], out["error"] = "error", "脚本输出 bars 必须是数组"
+        return out
+    bars = []
+    for b in bars_in or []:
+        if not isinstance(b, dict):
+            continue
+        try:
+            rem, used = b.get("remaining_pct"), b.get("used_pct")
+            if rem is None and used is not None:
+                rem = 100.0 - float(used)
+            if used is None and rem is not None:
+                used = 100.0 - float(rem)
+            if rem is None and used is None:
+                continue
+            try:
+                reset_at = float(b["reset_at"]) if b.get("reset_at") is not None else None
+            except (TypeError, ValueError):
+                reset_at = None
+            bars.append({"label": str(b.get("label") or "额度"),
+                         "used_pct": round(_clamp(float(used), 0, 100), 1),
+                         "remaining_pct": round(_clamp(float(rem), 0, 100), 1),
+                         "reset_at": reset_at,
+                         "detail": str(b["detail"]) if b.get("detail") is not None else None})
+        except (TypeError, ValueError):
+            continue
+    out["bars"] = bars
+    if j.get("balance") is not None:
+        try:
+            out["balance"] = round(float(j["balance"]), 6)
+        except (TypeError, ValueError):
+            out["balance"] = None
+        out["symbol"] = str(j.get("symbol") or "")
+        out["sub"] = str(j.get("sub") or "")
+        out["available"] = bool(j["available"]) if j.get("available") is not None else None
+    if out["status"] == "ok" and not out["bars"] and out["balance"] is None:
+        out["status"], out["error"] = "error", "脚本输出缺少 bars/balance 数据"
+    return out
+
+
+async def _run_custom_script(binding: dict) -> dict:
+    """执行一条自定义脚本绑定。永不抛异常（一切失败归一化为 error）。"""
+    sid = str(binding.get("script_id") or "").strip()
+    if not _SCRIPT_ID_RE.fullmatch(sid):
+        return _res("error", error=f"非法脚本 id「{sid or '(空)'}」（只允许字母/数字/下划线/连字符）")
+    path = CUSTOM_SCRIPT_DIR / f"{sid}.py"
+    try:
+        path.resolve().relative_to(CUSTOM_SCRIPT_DIR.resolve())  # 双保险，正则已挡穿越
+    except ValueError:
+        return _res("error", error=f"非法脚本 id「{sid}」")
+    if not path.is_file():
+        return _res("error", error=f"脚本不存在: scripts/quota_providers/{sid}.py"
+                                   f"（把脚本放进目录即出现在面板下拉里）")
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, str(path), binding.get("params_raw") or "",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            cwd=str(PROJECT_ROOT))
+    except OSError as e:
+        return _res("error", error=f"脚本启动失败: {e}")
+    timeout_s = _custom_script_timeout()
+    try:
+        out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
+    except asyncio.TimeoutError:
+        proc.kill()
+        return _res("error", error=f"脚本超时（>{timeout_s:.0f}s，quota_monitor.script_timeout 可调）")
+    if proc.returncode != 0:
+        tail = (err_b or b"").decode("utf-8", "replace").strip()[-200:]
+        return _res("error", error=f"脚本退出码 {proc.returncode}" + (f": {tail}" if tail else ""))
+    raw = (out_b or b"").decode("utf-8", "replace").strip()
+    if not raw:
+        return _res("error", error="脚本无 stdout 输出（约定输出单个 JSON 对象）")
+    try:
+        j = json.loads(raw)
+    except ValueError:
+        return _res("error", error=f"脚本输出不是合法 JSON: {raw[:120]}")
+    result = _normalize_custom_output(j)
+    if isinstance(j, dict) and j.get("updated_params") is not None:
+        result["updated_params"] = j["updated_params"]  # 归一化只留已知字段，写回键单独透传
+    return result
+
+
 # ── 编排：刷新一条 / 全部 / 结果文件 ──────────────────────────────────
 
 def resolve_credential(binding: dict, config: dict | None = None) -> tuple[dict, str]:
@@ -685,14 +806,14 @@ async def refresh_binding(binding: dict) -> dict:
     fetcher = FETCHERS.get(platform)
     try:
         if platform == "custom":
-            # 自定义脚本绑定（v2.22.5）：凭证与参数已就位（resolve_credential 实时取 provider key），
-            # 执行器属 M6（spawn 子进程跑 scripts/quota_providers/<script_id>.py），未落地前明确报待启用。
+            # 自定义脚本绑定（v2.22.5 建模 / v2.22.10 执行器落地）：凭证与参数已就位
+            # （resolve_credential 实时取 provider key，供应商被删提前报错），
+            # 真正的查询凭证由脚本按 params_raw 自理（契约见 _run_custom_script）。
             cred, err = resolve_credential(binding)
             if err:
                 result = _res("error", error=err)
             else:
-                result = _res("unset", error=f"自定义脚本「{binding.get('script_id') or '?'}」执行器未启用，"
-                                             f"请把脚本放入 scripts/quota_providers/ 并等待自定义机制开启")
+                result = await _run_custom_script(binding)
         elif not fetcher:
             result = _res("error", error=f"未知平台类型: {platform}")
         else:
@@ -711,6 +832,16 @@ async def refresh_binding(binding: dict) -> dict:
             await db.set_mimo_credentials(bid, new_cookie or "", new_pass or "")
         except Exception:
             logger.exception("[余量] 小米凭证回写失败")
+    # 自定义脚本 updated_params 原样写回（契约：不解析不过滤；空串/与原值相同不写库）
+    new_params = result.pop("updated_params", None)
+    if new_params is not None:
+        if not isinstance(new_params, str):
+            new_params = json.dumps(new_params, ensure_ascii=False)
+        if new_params and new_params != (binding.get("params_raw") or ""):
+            try:
+                await db.set_quota_params(bid, new_params)
+            except Exception:
+                logger.exception("[余量] 自定义脚本 updated_params 回写失败")
     try:
         await db.upsert_quota_snapshot(bid, result["status"], result.get("plan") or "",
                                        result, result.get("error") or "")
@@ -795,10 +926,8 @@ async def build_result_document() -> dict:
     rows = await db.list_quota_with_snapshots()
     bindings = []
     for r in rows:
-        try:
-            result = json.loads(r.get("payload") or "{}")
-        except Exception:
-            result = {}
+        payload = r.get("payload")  # list_quota_with_snapshots 已把 snap_payload 解析成 dict
+        result = payload if isinstance(payload, dict) else {}  # （坑：二次 loads 抛 TypeError 得空）
         item = {
             "id": r["id"], "platform": r["platform"],
             "platform_label": PLATFORMS.get(r["platform"], {}).get("label", r["platform"]),
