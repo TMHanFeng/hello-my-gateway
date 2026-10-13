@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-自定义余量脚本：电脑 B「AI 额度控制台」(8766) 桥接
-==================================================
+自定义余量脚本共享库：电脑 B「AI 额度控制台」(8766) 桥接逻辑
+============================================================
+五个平台脚本（minimax/zhipu/mimo/qianfan/deepseek，文件名即查询平台）共用本库，
+下划线前缀 = /admin/quota/scripts 扫描跳过、执行器 script_id 白名单拒绝，不会被当成脚本绑定。
+
 供网关余量监控「自定义获取（脚本）」模式调用，执行器契约见
 app/core/quota_providers.py::_run_custom_script：
-  调用  <python> quota_console_8766.py "<params_raw>"   # 参数串原样作 argv[1]
+  调用  <python> <平台脚本>.py "<params_raw>"   # 参数串原样作 argv[1]
   输出  stdout 单个 JSON 对象：{status, plan?, bars? | balance/symbol/sub/available?, error?}
   诊断  一律走 stderr；失败 exit 1（网关按「脚本查询失败」归一化，stderr 尾部进 error 文案）
 
-参数串（name:value; 分号分隔；网关原样透传不解析，以下键全部可选、多余自决取舍）：
-  provider:minimax          取控制台五平台之一（minimax/zhipu/mimo/qianfan/deepseek）——必填
+参数串（name:value; 分号分隔；全部可选，平台由脚本文件名定死，多余的 provider: 参数忽略）：
   url:http://192.168.5.35:8766   控制台刷新服务地址（缺省=电脑 B 实机）
-  mode:auto|result|refresh  auto=读缓存、陈旧自动触发刷新（默认）；result=只读缓存；refresh=必刷新
-  token:xxx                 控制台设置了 refresh_server.token 时必带
-  timeout:10                单次 HTTP 超时秒数（触发刷新时下限抬到 30，控制台规范要求）
+  mode:auto|result|refresh       auto=读缓存、陈旧自动触发刷新（默认）；result=只读缓存；refresh=必刷新
+  token:xxx                      控制台设置了 refresh_server.token 时必带
+  timeout:10                     单次 HTTP 超时秒数（触发刷新时下限抬到 30，控制台规范要求）
 
 上游规范：doc/plan/额度控制台余量刷新对外接口使用说明.md——status 枚举
 ok/error/unset/loading（无 pending）；bars 型 reset_at 浮点秒或 null；
@@ -27,7 +29,6 @@ import time
 import urllib.request
 
 DEFAULT_URL = "http://192.168.5.35:8766"
-CONSOLE_IDS = ("minimax", "zhipu", "mimo", "qianfan", "deepseek")
 
 
 def parse_params(raw: str) -> dict:
@@ -91,20 +92,21 @@ def entry_to_result(p: dict) -> dict:
 
 
 def fail(msg: str) -> int:
-    print(f"[quota_console_8766] {msg}", file=sys.stderr)
+    print(f"[{PROVIDER}] {msg}", file=sys.stderr)
     return 1
 
 
-def main() -> int:
+def main(provider: str) -> int:
+    """平台脚本统一入口：provider 由文件名定死，多余 provider: 参数忽略（脚本自决取舍）。"""
+    global PROVIDER
+    PROVIDER = provider
     try:  # Windows 控制台编码兜底（网关按 utf-8 解 stdout）
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
     p = parse_params(sys.argv[1] if len(sys.argv) > 1 else "")
-    provider = (p.get("provider") or "").strip().lower()
-    if provider not in CONSOLE_IDS:
-        return fail(f"参数 provider 必填（{'/'.join(CONSOLE_IDS)} 五选一，当前: {provider or '空'}）")
+    p.pop("provider", None)
     base = (p.get("url") or DEFAULT_URL).rstrip("/")
     token = p.get("token") or ""
     mode = (p.get("mode") or "auto").strip().lower()
@@ -129,14 +131,13 @@ def main() -> int:
                                 max(30.0, timeout), method="POST")
                 entry = (doc.get("providers") or {}).get(provider) or entry
             except Exception as e:
-                # 刷新失败不吞缓存：result 模式语义下退回缓存数据；refresh 模式必须新数报错
+                # 刷新失败不吞缓存：auto 语义下退回缓存数据；refresh 模式必须新数报错
                 if mode == "refresh" or not isinstance(entry, dict):
                     return fail(f"控制台 /refresh 请求失败: {e}")
-                print(f"[quota_console_8766] 刷新失败，退回缓存: {e}", file=sys.stderr)
+                print(f"[{PROVIDER}] 刷新失败，退回缓存: {e}", file=sys.stderr)
 
     print(json.dumps(entry_to_result(entry), ensure_ascii=False))
     return 0
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+PROVIDER = "console"  # main() 里按调用方覆盖

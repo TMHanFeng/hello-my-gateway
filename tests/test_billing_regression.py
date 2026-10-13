@@ -2992,8 +2992,9 @@ def main():
         # ===== T45l（v2.22.5→v2.22.10）自定义脚本绑定：params_raw 原样落库不解析（R5/R6）+ 脱敏 + scripts 端点 =====
         r = httpx.get(f"{BASE}/admin/quota/scripts", headers=ADMIN, timeout=15)
         _sc45 = sorted(s.get("id") or "" for s in (r.json().get("scripts") or []))
-        check("T45l1 scripts 扫描端点(桥接脚本在列,id=文件名词干)",
-              r.status_code == 200 and "quota_console_8766" in _sc45
+        check("T45l1 scripts 扫描端点(五平台脚本=平台名,共享库_前缀不进下拉)",
+              r.status_code == 200
+              and {"minimax", "zhipu", "mimo", "qianfan", "deepseek"} <= set(_sc45)
               and all(not x.startswith("_") for x in _sc45), _sc45)
         _RAW45 = "userId:1234567;passToken:V1:abc;weird_key=:;另一个=值;"
         r = httpx.post(f"{BASE}/admin/quota/bindings", headers=ADMIN,
@@ -3107,11 +3108,15 @@ def main():
             if _j47f.get("id"):
                 httpx.delete(f"{BASE}/admin/quota/bindings/{_j47f['id']}", headers=ADMIN, timeout=15)
         import importlib.util as _ilu47
-        _spec47 = _ilu47.spec_from_file_location("zzqc8766", os.path.join(_qdir47, "quota_console_8766.py"))
+        _spec47 = _ilu47.spec_from_file_location("zzcc47", os.path.join(_qdir47, "_console_common.py"))
         _qc47 = _ilu47.module_from_spec(_spec47)
         _spec47.loader.exec_module(_qc47)
-        check("T47g 桥接脚本参数解析(name:value; 首冒号切/空段与无冒号段忽略)",
+        check("T47g 桥接共享库参数解析(name:value; 首冒号切/空段与无冒号段忽略)",
               _qc47.parse_params("a:1;b:x:y; ;d=1;") == {"a": "1", "b": "x:y"}, None)
+        check("T47h2 五平台包装脚本在位且能定位共享库",
+              all(os.path.isfile(os.path.join(_qdir47, p + ".py"))
+                  for p in ("minimax", "zhipu", "mimo", "qianfan", "deepseek"))
+              and os.path.isfile(os.path.join(_qdir47, "_console_common.py")), None)
         for _f in [f for f in os.listdir(_qdir47) if f.startswith("zztest47_")]:
             os.remove(os.path.join(_qdir47, _f))
         httpx.delete(f"{BASE}/admin/quota/bindings/{_bid47}", headers=ADMIN, timeout=15)
