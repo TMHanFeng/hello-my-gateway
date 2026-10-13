@@ -90,7 +90,7 @@ data/ 运行时数据（gateway.db、探测缓存、dev pid），与代码隔离
 
 | 🧠 统一思考控制 | 🧪 计费回归安全网 | 📐 智能估算超时 |
 |:---|:---|:---|
-| `reasoning_effort` 六档 → 按模型 `reasoning_map` 换算上游思考参数（🤖 文档生成=LLM 解析+实测校验双闸门、🔄 实测探测双通道；勾选「支持思考映射」保存时自愈链：校验现有映射→失败自动探测换用→无结论提示提供文档）；思考内容统一回传 `reasoning_content` / `thinking` | 329 断言计费回归套件（`test_billing_regression.py`，v2.20.0 起 **MODEL_GATEWAY_HOME 运行时隔离**，与生产 config/db/backup 零接触）：流式/非流式/一次性/RPM 触顶/安全阀/并发入账零丢失，任何改动先跑套件再上线 | `smart_estimate` 模型按 token 量动态计算超时（吞吐 EMA 校准），样本不足自动回退固定值 |
+| `reasoning_effort` 六档 → 按模型 `reasoning_map` 换算上游思考参数（🤖 文档生成=LLM 解析+实测校验双闸门、🔄 实测探测双通道；勾选「支持思考映射」保存时自愈链：校验现有映射→失败自动探测换用→无结论提示提供文档）；思考内容统一回传 `reasoning_content` / `thinking` | 372 断言计费回归套件（`test_billing_regression.py`，v2.20.0 起 **MODEL_GATEWAY_HOME 运行时隔离**，与生产 config/db/backup 零接触）：流式/非流式/一次性/RPM 触顶/安全阀/并发入账零丢失，任何改动先跑套件再上线 | `smart_estimate` 模型按 token 量动态计算超时（吞吐 EMA 校准），样本不足自动回退固定值 |
 
 | 📡 Embedding / Rerank | 🔑 用户密钥管理 | 📄 JSON 输出路由 |
 |:---|:---|:---|
@@ -171,7 +171,7 @@ python -m app.main
 >
 > 💡 **Ubuntu / Linux**：`python3 -m venv venv && source venv/bin/activate && pip install -r requirements.txt && python3 -m app.main`，或直接 `./start_gateway.sh`（自动选 venv/系统解释器；停止 `./stop_gateway.sh`）。代码本身跨平台：运行时目录（data/ logs/ backup/）首次启动自动创建，路径处理与日志滚动均适配 POSIX 文件系统。回归套件同样可在 Linux 运行：`python tests/test_billing_regression.py`。
 >
-> 🧪 **改动计费相关代码后**：`python tests/test_billing_regression.py` 运行 329 断言计费回归套件（自动在 8678 起隔离实例 + mock 上游，v2.20.0 起经 MODEL_GATEWAY_HOME 重定向到 data/test_home 运行时隔离区——生产 config.json/gateway.db/backup 全程零接触），全绿再上线。
+> 🧪 **改动计费相关代码后**：`python tests/test_billing_regression.py` 运行 372 断言计费回归套件（自动在 8678 起隔离实例 + mock 上游，v2.20.0 起经 MODEL_GATEWAY_HOME 重定向到 data/test_home 运行时隔离区——生产 config.json/gateway.db/backup 全程零接触），全绿再上线。
 
 ---
 
@@ -221,7 +221,7 @@ hellonew/
 │   ├── index.html                # 传统管理后台（/admin）
 │   └── hfadmin.html              # 科技感管理面板（/hfadmin）
 ├── tests/
-│   └── test_billing_regression.py # 计费回归套件（329 断言，MODEL_GATEWAY_HOME 运行时隔离）
+│   └── test_billing_regression.py # 计费回归套件（372 断言，MODEL_GATEWAY_HOME 运行时隔离）
 ├── start_gateway.cmd             # Windows 启动入口（自动选解释器，幂等）
 ├── stop_gateway.cmd              # 停止入口（身份核验，只停本仓库网关）
 ├── start_gateway.sh              # Linux/macOS 启动入口（语义同 .cmd：选解释器 + 已运行自检）
@@ -645,6 +645,8 @@ SQLite（`gateway.db`）持久化以下表：
 ## 📜 版本
 
 ### 最新
+
+**`v2.22.5`** — **🔋 余量监控工位：六平台余量/余额查询 + 供应商卡片监控区块 + 二级设置弹窗（自动/自定义）+ 调度熔断联动**（单版本五批次 a~e，依据 doc/plan 三份：工位方案/可行性测试报告/需求差距工作单）。**批次a 存量落库**：五平台查询器（MiniMax/智谱/小米/千帆/DeepSeek，规格移植自 ai-quota-monitor——百分比口径互反统一 used_pct+remaining_pct 双值、时间戳三形态 _epoch() 判别、千帆 BCE v1 签名、小米 302 登录链自动续期回写）+ quota_bindings/snapshots/history 三表 + 九个 /admin/quota/* 端点 + 双面板「🔋 余量监控」页签 + 8655 独立刷新端口（cheackresult.json 原子覆盖落盘、不含密钥）+ 防火墙 bat。**批次b OpenRouter**：内置清单 5→6（`GET /api/v1/credits` 一行可查，余额=total_credits−total_usage round 6 位防微小用量被舍入吃掉）+ T45a~i 回归 19 断言（可行性报告实测样本做零网络离线解析夹具：MiniMax 剩余口径/智谱已用口径/BCE 签名确定性/_epoch 三形态）。**批次c 调度熔断联动**：`provider_circuit` 惰性推导零新表，pool.py `_check_available` 挂点（provider 级 5s TTL 缓存）——bars 型任一条 used_pct≥100 且未到 reset_at / 余额≤0 → `provider_quota_exhausted` fail-close 整体跳过，reset_at 到期/余额回升自动恢复（智谱每周窗口实测自动重置背书）；`quota_monitor.circuit_enabled` 默认开 + 设置弹窗开关；error/unset 不熔断（无证据不误杀）；内联 api_key 模型豁免；顺修 settings GET 错位 bug（轮询间隔恒显 30、两开关读错位字段）。**批次d 卡片徽章+批次e 监控区块**（工作单 M1~M5 落地）：供应商卡片内嵌「🔋 套餐/余额监控」完整区块——**全部 bars 逐行**（标签/剩 X%/三色轨道/detail/倒计时每秒走针；修只显 bars[0] 缺陷：智谱每周 94% 已用时 5h 窗口 97% 会误判健康）、状态徽章+⟳ 单卡刷新+⚙ 设置、未开启卡片「未开启+⚙ 开启监控」引导行、多绑定脚注提示；**二级弹窗**（overlay-quotaprov）：获取方式「自动参数获取（内置平台，requires/optional 动态字段+note）/自定义获取（脚本下拉=扫描 scripts/quota_providers/*.py）」切换不重开弹窗，轮询间隔 30分钟/1小时/每天；自定义模式参数区**单 textarea 原样透传**（name:value; 分号分隔，网关不解析不过滤 R6，params_raw 落 quota_bindings 新列 script_id/params_raw，列表只回 has_params 不外泄凭证，留空=保持原值）；脚本执行器按用户拍板暂不实现（接入接口全就位，custom 绑定刷新返回明确 unset 文案，后期启用零改动）。**quota_server 启动加固**：uvicorn 前 socket 端口预探测（生产占 8655 时隔离实例优雅降级，修 sys.exit(3) 拖崩 lifespan）+ 子服务任务异常兜底。回归 334→**372** 断言全绿（T45 a~l：三表/校验/CRUD 级联/脱敏/unset/离线解析固化/BCE 签名/熔断 11 项/区块静态接线/custom 落库 6 项）；8679 隔离实例浏览器实测多轮截图（双 bar 区块/⚙ 二级弹窗/模式切换/小米条件字段/卡片徽章）。坑实录：payload 已是 dict 不可二次 json.loads（熔断永不生效）；小限额夹具令既有 quota_exhausted 抢跑掩盖新原因码；switchTab(name,el) 必须传 el；off 引导行 firstElementChild 取错节点。需求差距工作单=doc/plan/余量监控-需求差距对照与修改工作单.md（M1~M5 落地，M6 拍板=只保留接入接口）；移植工作单=docs/修改记录-20261012-v2.22.5-批次{a,b,c,d}-*.md。
 
 **`v2.22.4`** — **分组收纳开关行「⚙️ 管理」入口（排序/重命名/删除）+ 统计外层组随开关联动**（纯面板改动，后端零改动）。①**交互重排**（双面板同构）：v2.22.2 弹窗底部的合并管理区改为每行开关右缘一个「⚙️ 管理」按钮——点击展开该维度自己的管理盒（模型管理/模型池互斥单开），盒内 ↑↓ 排序、点名称重命名、**🗑 删除分组**（confirm 确认，仅拆组：成员卡片回「未分组」，模型/池本身不动）；开关状态与分组数据独立，收纳关闭仍可管理删组；label 内嵌 button 按 HTML 规范不误触开关（onclick 再 preventDefault 双保险）。②**修 bug：关收纳后统计外层系统组不消失**——v2.22.3 外层嵌套只看「有无分组数据」，现叠加对应维度收纳开关门（provider→settings.models / pool→settings.pools），开关关闭即回内层平铺（不多套壳），两维度互不影响，重开开关外层组原样恢复。回归 332→**334** 断言全绿（T44 两项；首跑抓出 .grp-mgmt-head 死 CSS 残留，清除后复跑全绿）；8679 隔离实例真浏览器实测双面板全过（cog 互斥展开/开关不误触/排序/重命名/删除/关开关外层消失 0 外层+24 内层/池视图不受影响/重开恢复，token 合计 2.5万+3.1万+4,400 精确）。移植工作单见 docs/修改记录-20261010-v2.22.4.md。
 

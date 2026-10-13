@@ -272,6 +272,24 @@ class MockHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(out_b)
 
+    # T45 余量监控：余额型平台的只读 GET 端点（样本=doc/plan/余量监控可行性测试报告 §2 实测原值）
+    def do_GET(self):
+        if self.path == "/user/balance":          # deepseek /user/balance
+            out_b = json.dumps({"is_available": True, "balance_infos": [
+                {"currency": "CNY", "total_balance": "124.11",
+                 "granted_balance": "0.00", "topped_up_balance": "124.11"}]}).encode()
+        elif self.path == "/api/v1/credits":      # openrouter /api/v1/credits
+            out_b = json.dumps({"data": {"total_credits": 10, "total_usage": 0.000017}}).encode()
+        else:
+            self.send_response(404)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out_b)))
+        self.end_headers()
+        self.wfile.write(out_b)
+
     def log_message(self, *a):
         pass
 
@@ -315,6 +333,10 @@ TEST_MODELS = [
      "is_free": True, "daily_token_limit": 1000000000, "headroom": True},
     {"id": "zzbt/echo-gift", "name": "mock-echo-gift", "provider_id": "zzark", "modality": "text",
      "is_free": True, "token_type": "gift", "daily_token_limit": 266},
+    # T45j 供应商熔断联动专用：挂 zzark、超大 daily_token_limit（防既有 token 配额抢在熔断前拒绝，
+    # T45j 首跑即踩坑：echo-gift 限额 266，一次 200 调用后 quota_exhausted 掩盖熔断原因码）
+    {"id": "zzbt/circ-a", "name": "mock-circ-a", "provider_id": "zzark", "modality": "text",
+     "is_free": True, "daily_token_limit": 1000000000},
     {"id": "zzbt/echo-rpm", "name": "mock-echo-rpm", "provider_id": "zzmock", "modality": "text",
      "is_free": True, "daily_token_limit": 1000000000, "rpm_limit": 1},
     # T13 安全阀（v2.11.44）：echo-valve 上限 1000 便于边界运算；echo-nolimit 无上限验证阀门不生效
@@ -512,6 +534,9 @@ def main():
                            "base_url": f"http://127.0.0.1:{MOCK_PORT}", "api_key": "x"})
     c["providers"].append({"id": "zzqf2", "name": "zz-千帆网页搜索", "protocol": "qianfan_web_search",
                            "base_url": f"http://127.0.0.1:{MOCK_PORT}", "api_key": "x"})
+    # T45：api_key 为空的供应商——余量绑定 provider 来源实时取到空 Key → 走 unset 路径
+    c["providers"].append({"id": "zznokey", "name": "zz-无Key供应商", "protocol": "openai",
+                           "base_url": f"http://127.0.0.1:{MOCK_PORT}/v1", "api_key": ""})
     c["models"].extend(TEST_MODELS)
     c["pools"]["zzall"] = {"model_ids": TEST_IDS, "strategy": "sequential"}
     c["pools"]["zzreq"] = {"model_ids": ["zzbt/echo-req"], "strategy": "sequential"}
@@ -519,6 +544,7 @@ def main():
     c["pools"]["zzsmart"] = {"model_ids": ["zzbt/echo-smart"], "strategy": "sequential"}
     c["pools"]["zznso"] = {"model_ids": ["zzbt/echo-nso"], "strategy": "sequential"}
     c["pools"]["zzgift"] = {"model_ids": ["zzbt/echo-gift"], "strategy": "sequential"}
+    c["pools"]["zzcirc"] = {"model_ids": ["zzbt/circ-a"], "strategy": "sequential"}  # T45j 熔断联动
     c["pools"]["zzrpm"] = {"model_ids": ["zzbt/echo-rpm"], "strategy": "sequential"}
     c["pools"]["zzvalve"] = {"model_ids": ["zzbt/echo-valve"], "strategy": "sequential"}
     c["pools"]["zzvnl"] = {"model_ids": ["zzbt/echo-nolimit"], "strategy": "sequential"}
@@ -567,6 +593,9 @@ def main():
     if "account_db" not in c:
         c["account_db"] = {"host": "", "user": "", "password": "", "database": "", "query_token": T25_TOKEN}
         _ADDED_ACCOUNT_DB = True
+    # v2.22.5：隔离实例不抢对外刷新端口 8655（生产 v2.22.5 起占用该端口；隔离实例的对外端口无意义，
+    # quota_server 端口探测降级为双保险，此处直接关掉最干净）
+    c.setdefault("quota_monitor", {})["server_enabled"] = False
     _cfg_write(c)
 
     # T25：桩账号库（active/pending/rejected 各一），网关进程经 MG_ACCOUNTDB_STUB 读取，不依赖真实 MySQL
@@ -2711,6 +2740,260 @@ def main():
                                       "const odefs = outerOn ? (grpData()[okind] || []) : [];"))
               and all(s in _hf for s in ("const outerOn = grpSettings()[statDim === 'provider' ? 'models' : 'pools'];",
                                          "const odefs = outerOn ? (grpData()[okind] || []) : [];")), None)
+
+        # ===== T45（v2.22.5）余量监控工位：CRUD/校验/刷新落库/OpenRouter/离线解析固化 =====
+        # 零外网：余额型刷新经 base_url 覆盖指向 mock 上游；样本=doc/plan/余量监控可行性测试报告 §2 实测原值
+        import app.core.quota_providers as qp  # 测试进程直连（MODEL_GATEWAY_HOME 已指向 TEST_HOME）
+        _tabs45 = {r[0] for r in DB.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        check("T45a 余量三表在位(bindings/snapshots/history)",
+              {"quota_bindings", "quota_snapshots", "quota_history"} <= _tabs45, sorted(_tabs45 & {"quota_bindings", "quota_snapshots", "quota_history"}))
+        r = httpx.post(f"{BASE}/admin/quota/bindings", headers=ADMIN,
+                       json={"platform": "foo", "name": "x"}, timeout=15)
+        check("T45b1 非法 platform 400", r.status_code == 400, r.status_code)
+        r = httpx.post(f"{BASE}/admin/quota/bindings", headers=ADMIN,
+                       json={"platform": "deepseek", "name": "x", "source": "provider",
+                             "provider_id": "nope-prov"}, timeout=15)
+        check("T45b2 provider来源指向不存在供应商 404", r.status_code == 404, r.status_code)
+        r = httpx.post(f"{BASE}/admin/quota/bindings", headers=ADMIN,
+                       json={"platform": "deepseek", "name": "x", "source": "manual"}, timeout=15)
+        check("T45b3 manual来源缺 api_key 400", r.status_code == 400, r.status_code)
+        r = httpx.post(f"{BASE}/admin/quota/bindings", headers=ADMIN,
+                       json={"platform": "qianfan", "name": "x", "source": "manual"}, timeout=15)
+        check("T45b4 qianfan 缺 AK/SK 400", r.status_code == 400, r.status_code)
+        MOCKQ = f"http://127.0.0.1:{MOCK_PORT}"
+        r = httpx.post(f"{BASE}/admin/quota/bindings", headers=ADMIN,
+                       json={"platform": "deepseek", "name": "zz-ds", "source": "manual",
+                             "api_key": "sk-test0001112223334", "base_url": MOCKQ}, timeout=30)
+        _j45 = r.json() if r.status_code == 200 else {}
+        _ds45 = _j45.get("result") or {}
+        check("T45c1 deepseek 建绑定即查 ok(¥124.11 报告实测样本)",
+              r.status_code == 200 and _ds45.get("status") == "ok"
+              and _ds45.get("balance") == 124.11 and _ds45.get("symbol") == "¥",
+              (r.status_code, _ds45.get("status"), _ds45.get("balance")))
+        _bid_ds = _j45.get("id")
+        r = httpx.get(f"{BASE}/admin/quota/bindings", headers=ADMIN, timeout=15)
+        _all45 = r.json()
+        _row45 = next((b for b in _all45.get("bindings") or [] if b.get("id") == _bid_ds), {})
+        check("T45c2 列表 api_key 脱敏(前4…后4,无明文)",
+              _row45.get("api_key_masked") == "sk-t…3334"
+              and "sk-test0001112223334" not in json.dumps(_all45, ensure_ascii=False),
+              _row45.get("api_key_masked"))
+        check("T45c3 列表内嵌快照(balance型 status/balance)",
+              (_row45.get("snapshot") or {}).get("status") == "ok"
+              and (_row45.get("snapshot") or {}).get("balance") == 124.11,
+              (_row45.get("snapshot") or {}).get("status"))
+        r = httpx.put(f"{BASE}/admin/quota/bindings/{_bid_ds}", headers=ADMIN,
+                      json={"name": "zz-ds-renamed"}, timeout=30)
+        check("T45c4 PUT 重命名留空Key保持原值",
+              r.status_code == 200 and (r.json().get("binding") or {}).get("name") == "zz-ds-renamed"
+              and (r.json().get("binding") or {}).get("has_api_key") is True, r.status_code)
+        # provider 来源 + OpenRouter（凭证实时取 zzmock 的 api_key，建绑即查走 mock credits 样本）
+        r = httpx.post(f"{BASE}/admin/quota/bindings", headers=ADMIN,
+                       json={"platform": "openrouter", "name": "zz-or", "source": "provider",
+                             "provider_id": "zzmock", "base_url": MOCKQ}, timeout=30)
+        _or45 = (r.json() or {}).get("result") or {}
+        check("T45d openrouter provider来源建绑即查 ok(余额=10-0.000017)",
+              r.status_code == 200 and _or45.get("status") == "ok"
+              and abs((_or45.get("balance") or 0) - 9.999983) < 1e-6 and _or45.get("symbol") == "$"
+              and _or45.get("plan") == "OpenRouter Credits",
+              (r.status_code, _or45.get("status"), _or45.get("balance")))
+        _bid_or = (r.json() or {}).get("id")
+        # unset 路径：provider 来源但供应商 api_key 为空 → status=unset 且快照落库（零网络）
+        r = httpx.post(f"{BASE}/admin/quota/bindings", headers=ADMIN,
+                       json={"platform": "deepseek", "name": "zz-unset", "source": "provider",
+                             "provider_id": "zznokey", "base_url": MOCKQ}, timeout=30)
+        _un45 = (r.json() or {}).get("result") or {}
+        check("T45e 凭证未配齐 unset 路径(且落快照)",
+              r.status_code == 200 and _un45.get("status") == "unset"
+              and "未配置" in (_un45.get("error") or ""), (r.status_code, _un45.get("status"), _un45.get("error")))
+        _bid_un = (r.json() or {}).get("id")
+        _n0 = DB.execute("SELECT COUNT(*) FROM quota_snapshots WHERE binding_id=?", (_bid_ds,)).fetchone()[0]
+        _h0 = DB.execute("SELECT COUNT(*) FROM quota_history WHERE binding_id=?", (_bid_ds,)).fetchone()[0]
+        r = httpx.delete(f"{BASE}/admin/quota/bindings/{_bid_ds}", headers=ADMIN, timeout=15)
+        _n1 = DB.execute("SELECT COUNT(*) FROM quota_snapshots WHERE binding_id=?", (_bid_ds,)).fetchone()[0]
+        _h1 = DB.execute("SELECT COUNT(*) FROM quota_history WHERE binding_id=?", (_bid_ds,)).fetchone()[0]
+        check("T45f DELETE 级联清快照+历史",
+              r.status_code == 200 and _n0 >= 1 and _h0 >= 1 and _n1 == 0 and _h1 == 0,
+              (r.status_code, _n0, _h0, _n1, _h1))
+        r = httpx.get(f"{BASE}/admin/quota/platforms", headers=ADMIN, timeout=15)
+        _plats = r.json().get("platforms") or {}
+        check("T45g platforms 含 openrouter(balance型)",
+              _plats.get("openrouter", {}).get("kind") == "balance"
+              and _plats.get("openrouter", {}).get("requires") == [], _plats.get("openrouter"))
+        # 离线解析固化：真实响应样本 → 归一化结构（零网络）
+        _mm45 = qp._parse_minimax_plan({"model_remains": [
+            {"model_name": "general", "current_interval_remaining_percent": 48,
+             "current_weekly_remaining_percent": 76, "end_time": 1791789786467,
+             "weekly_end_time": 1792303567847,
+             "current_interval_total_count": 0, "current_weekly_total_count": 0}]})
+        check("T45h1 MiniMax 剩余口径+毫秒时间戳(报告实测样本)",
+              len(_mm45["bars"]) == 2 and _mm45["bars"][0]["remaining_pct"] == 48
+              and _mm45["bars"][0]["used_pct"] == 52 and _mm45["bars"][1]["remaining_pct"] == 76
+              and _mm45["bars"][0]["reset_at"] == 1791789786,
+              [(b["label"], b["used_pct"], b["remaining_pct"], b["reset_at"]) for b in _mm45["bars"]])
+        _zp45 = qp._zhipu_bars([
+            {"type": "CREDIT_LIMIT", "unit": 3, "number": 5, "usage": 28000, "currentValue": 1100,
+             "remaining": 26899, "percentage": 3, "nextResetTime": 1791798134197},
+            {"type": "CREDIT_LIMIT", "unit": 6, "number": 1, "usage": 140000, "currentValue": 1100,
+             "remaining": 138899, "percentage": 1, "nextResetTime": 1792384772983}])
+        check("T45h2 智谱已用口径 percentage(used_pct)+周期命名",
+              len(_zp45) == 2 and _zp45[0]["label"] == "5 小时窗口" and _zp45[0]["used_pct"] == 3
+              and _zp45[0]["remaining_pct"] == 97 and _zp45[0]["detail"] == "已用 1100 / 28000"
+              and _zp45[1]["label"] == "每周额度" and _zp45[1]["used_pct"] == 1,
+              [(b["label"], b["used_pct"], b["detail"]) for b in _zp45])
+        _dsd45 = asyncio.run(qp.fetch_deepseek({"api_key": "k", "base_url": MOCKQ}))
+        _ord45 = asyncio.run(qp.fetch_openrouter({"api_key": "k", "base_url": MOCKQ}))
+        check("T45h3 fetcher 端到端解析(deepseek 赠送充值 sub/openrouter 余额口径)",
+              _dsd45["status"] == "ok" and _dsd45["balance"] == 124.11
+              and "充值 ¥124.11" in _dsd45["sub"]
+              and _ord45["status"] == "ok" and abs(_ord45["balance"] - 9.999983) < 1e-6
+              and _ord45["sub"] == "充值 $10 · 已用 $0.000017",
+              (_dsd45.get("sub"), _ord45.get("balance"), _ord45.get("sub")))
+        _auth45 = qp.bce_authorization("ALTAKXXXXXXXXXXXXXXXX", "0123456789abcdef0123456789abcdef",
+                                       "POST", "/v1/finance/cash/balance", "billing.baidubce.com",
+                                       "2026-10-12T00:00:00Z")
+        check("T45h4 千帆 BCE 签名确定性(前缀格式+64位hex)",
+              _auth45.startswith("bce-auth-v1/ALTAKXXXXXXXXXXXXXXXX/2026-10-12T00:00:00Z/1800/host;x-bce-date/")
+              and len(_auth45.split("/")[-1]) == 64, _auth45[:70])
+        _t045 = time.time()
+        check("T45h5 _epoch 三形态(毫秒/秒/剩余时长)",
+              qp._epoch(1791789786467) == 1791789786.467 and qp._epoch(1760004000) == 1760004000
+              and abs(qp._epoch(60) - _t045 - 60) < 5, None)
+        check("T45i 双面板余量页签静态接线(按钮/pane/弹窗/渲染函数)",
+              all(s in _hf for s in ('data-tab="quotas"', 'id="pane-quotas"', 'id="overlay-quotabind"',
+                                     'id="overlay-quotaset"', "function renderQuotas", "function loadQuotas"))
+              and all(s in _idx for s in ('data-tab="quotas"', 'id="tab-quotas"', 'id="overlay-quotabind"',
+                                          'id="overlay-quotaset"', "function renderQuotas", "function loadQuotas")), None)
+
+        # ===== T45j（v2.22.5）供应商熔断联动：余量耗尽 fail-close + reset_at/回升自愈 + 开关旁路 =====
+        # 夹具：zzark(zzcirc 池/circ-a 模型，专用大额度夹具防既有 token 配额抢先拒绝) + deepseek 绑定(base_url=mock)。
+        # 耗尽态直写 quota_snapshots.payload（熔断推导只读快照，不看 platform 种类），reload 清 5s 双缓存。
+        def _circ_payload(exhausted: bool, bars_kind: bool):
+            _now = int(time.time())
+            if not exhausted:
+                pl = {"status": "ok", "plan": "t", "bars": None, "balance": 124.11,
+                      "symbol": "¥", "sub": "", "available": None, "error": "", "fetched_at": _now}
+            elif bars_kind:
+                pl = {"status": "ok", "plan": "t", "bars": [
+                    {"label": "5 小时窗口", "total": 100, "used": 100, "used_pct": 100.0,
+                     "remaining_pct": 0.0, "detail": "已用 100 / 100", "reset_at": _now + 3600}],
+                    "balance": None, "symbol": "", "sub": "", "available": None,
+                    "error": "", "fetched_at": _now}
+            else:
+                pl = {"status": "ok", "plan": "t", "bars": None, "balance": 0,
+                      "symbol": "¥", "sub": "", "available": None, "error": "", "fetched_at": _now}
+            return json.dumps(pl, ensure_ascii=False)
+
+        def _set_snap(bid, payload_str, status="ok"):
+            DB.execute("UPDATE quota_snapshots SET payload=?, status=? WHERE binding_id=?",
+                       (payload_str, status, bid))
+            DB.commit()
+
+        r = httpx.post(f"{BASE}/admin/quota/bindings", headers=ADMIN,
+                       json={"platform": "deepseek", "name": "zz-circ", "source": "provider",
+                             "provider_id": "zzark", "base_url": MOCKQ}, timeout=30)
+        _bid_circ = (r.json() or {}).get("id")
+        check("T45j0 zzark 熔断夹具绑定(刷新 ok 余额124.11)",
+              r.status_code == 200 and ((r.json() or {}).get("result") or {}).get("balance") == 124.11,
+              r.status_code)
+        r = chat("zzcirc", content="hi")
+        check("T45j1 余量健康正常路由(200)", r.status_code == 200, r.status_code)
+        _set_snap(_bid_circ, _circ_payload(True, True))
+        httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
+        r = chat("zzcirc", content="hi")
+        check("T45j2 bars型 used_pct=100 且未到 reset_at → 熔断(503)", r.status_code == 503, r.status_code)
+        check("T45j3 决策原因=provider_quota_exhausted",
+              any(s.get("reason") == "provider_quota_exhausted" for s in reject_steps("zzcirc")),
+              [s.get("reason") for s in reject_steps("zzcirc")])
+        _set_snap(_bid_circ, _circ_payload(True, False))
+        httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
+        r = chat("zzcirc", content="hi")
+        check("T45j4 balance型 余额≤0 → 熔断(503)", r.status_code == 503, r.status_code)
+        _set_snap(_bid_circ, _circ_payload(False, False))
+        httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
+        r = chat("zzcirc", content="hi")
+        check("T45j5 余额回升自动恢复路由(200)", r.status_code == 200, r.status_code)
+        _set_snap(_bid_circ, _circ_payload(True, True), status="error")
+        httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
+        r = chat("zzcirc", content="hi")
+        check("T45j6 error 快照不熔断(无证据不误杀, 200)", r.status_code == 200, r.status_code)
+        httpx.put(f"{BASE}/admin/quota/settings", headers=ADMIN, json={"circuit_enabled": False}, timeout=15)
+        _set_snap(_bid_circ, _circ_payload(True, True))
+        httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
+        r = chat("zzcirc", content="hi")
+        check("T45j7 circuit_enabled=false 完全旁路(200)", r.status_code == 200, r.status_code)
+        r = httpx.get(f"{BASE}/admin/quota/settings", headers=ADMIN, timeout=15)
+        check("T45j8 设置端点回读 circuit_enabled=false+完整视图",
+              r.json().get("settings", {}).get("circuit_enabled") is False
+              and "interval_minutes" in (r.json().get("settings") or {}), r.json().get("settings"))
+        httpx.put(f"{BASE}/admin/quota/settings", headers=ADMIN, json={"circuit_enabled": True}, timeout=15)
+        httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
+        r = chat("zzcirc", content="hi")
+        check("T45j9 开关重开熔断即恢复生效(503)", r.status_code == 503, r.status_code)
+        httpx.delete(f"{BASE}/admin/quota/bindings/{_bid_circ}", headers=ADMIN, timeout=15)
+        httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
+        r = chat("zzcirc", content="hi")
+        check("T45j10 删除绑定即解除熔断(200)", r.status_code == 200, r.status_code)
+
+        # ===== T45k（v2.22.5/v2.22.5→v2.22.5）双面板静态接线：熔断开关/原因码/供应商卡片监控区块 =====
+        check("T45k1 双面板熔断开关+原因码在位(qs-circuit/设置读写/provider_quota_exhausted chip+detail)",
+              all(s in _hf for s in ('id="qs-circuit"', "quotaSettingsCache.circuit_enabled",
+                                     "circuit_enabled: document.getElementById('qs-circuit')",
+                                     "provider_quota_exhausted: ['余量熔断'", "case 'provider_quota_exhausted':"))
+              and all(s in _idx for s in ('id="qs-circuit"', "quotaSettingsCache.circuit_enabled",
+                                          "circuit_enabled: document.getElementById('qs-circuit')",
+                                          "provider_quota_exhausted: ['余量熔断'", "case 'provider_quota_exhausted':")), None)
+        check("T45k2 双面板供应商监控区块在位(区块渲染/全部bars/二级弹窗/custom模式/两载入点)",
+              all(s in _hf for s in ("function pqChipHtml", "function pqBarRowHtml", "function provQuotaBlockHtml",
+                                     "async function decorateProvQuota", "async function refreshProvQuota",
+                                     'id="overlay-quotaprov"', 'id="pqq-params"', "body.params_raw = raw",
+                                     "data-pq-reset", "pqf-ok",
+                                     "decorateProvQuota();  // 供应商卡片余量徽章（v2.22.5，fire-and-forget）",
+                                     "decorateProvQuota();  // 供应商卡片徽章随余量刷新同步"))
+              and all(s in _idx for s in ("function pqChipHtml", "function pqBarRowHtml", "function provQuotaBlockHtml",
+                                          "async function decorateProvQuota", "async function refreshProvQuota",
+                                          'id="overlay-quotaprov"', 'id="pqq-params"', "body.params_raw = raw",
+                                          "data-pq-reset", "pqf-ok",
+                                          "decorateProvQuota();  // 供应商卡片余量徽章（v2.22.5，fire-and-forget）",
+                                          "decorateProvQuota();  // 供应商卡片徽章随余量刷新同步"))
+              and "prov-quota-block" in _hf and "prov-quota-block" in _idx
+              and "prov-quota-line" not in _hf and "prov-quota-line" not in _idx
+              and "dataset.provId || card.dataset.providerDrag" in _hf
+              and "dataset.provId || card.dataset.providerDrag" in _idx, None)
+        # ===== T45l（v2.22.5）自定义脚本绑定：params_raw 原样落库不解析（R5/R6）+ 脱敏 + scripts 端点 =====
+        r = httpx.get(f"{BASE}/admin/quota/scripts", headers=ADMIN, timeout=15)
+        check("T45l1 scripts 扫描端点(空目录返回空列表)",
+              r.status_code == 200 and (r.json().get("scripts") or []) == [], r.text[:60])
+        _RAW45 = "userId:1234567;passToken:V1:abc;weird_key=:;另一个=值;"
+        r = httpx.post(f"{BASE}/admin/quota/bindings", headers=ADMIN,
+                       json={"platform": "custom", "name": "zz-custom", "source": "provider",
+                             "provider_id": "zzark", "script_id": "xiaomi", "params_raw": _RAW45}, timeout=30)
+        _jc = (r.json() or {})
+        _rc = _jc.get("result") or {}
+        check("T45l2 custom 建绑定即查(执行器未启用 unset 文案)",
+              r.status_code == 200 and _rc.get("status") == "unset" and "执行器未启用" in (_rc.get("error") or ""),
+              (r.status_code, _rc.get("status"), _rc.get("error")))
+        _bid_cu = _jc.get("id")
+        _dbrow = DB.execute("SELECT script_id, params_raw FROM quota_bindings WHERE id=?", (_bid_cu,)).fetchone()
+        check("T45l3 params_raw 原样落库不解析不裁剪(R6)",
+              _dbrow and _dbrow[0] == "xiaomi" and _dbrow[1] == _RAW45,
+              _dbrow[1] if _dbrow else None)
+        r = httpx.get(f"{BASE}/admin/quota/bindings", headers=ADMIN, timeout=15)
+        _alll = json.dumps(r.json(), ensure_ascii=False)
+        _rowl = next((b for b in r.json().get("bindings") or [] if b.get("id") == _bid_cu), {})
+        check("T45l4 列表 view 脱敏(has_params/script_id 回显,passToken 明文不外泄)",
+              _rowl.get("has_params") is True and _rowl.get("script_id") == "xiaomi"
+              and "passToken:V1:abc" not in _alll, (_rowl.get("has_params"), _rowl.get("script_id")))
+        r = httpx.put(f"{BASE}/admin/quota/bindings/{_bid_cu}", headers=ADMIN,
+                      json={"name": "zz-custom"}, timeout=30)
+        _dbrow2 = DB.execute("SELECT params_raw FROM quota_bindings WHERE id=?", (_bid_cu,)).fetchone()
+        check("T45l5 PUT 留空 params_raw 保持原值",
+              r.status_code == 200 and _dbrow2 and _dbrow2[0] == _RAW45, _dbrow2[0] if _dbrow2 else None)
+        r = httpx.post(f"{BASE}/admin/quota/bindings", headers=ADMIN,
+                       json={"platform": "custom", "name": "zz-noscript", "source": "provider",
+                             "provider_id": "zzark"}, timeout=15)
+        check("T45l6 custom 缺 script_id 400", r.status_code == 400, r.status_code)
+        httpx.delete(f"{BASE}/admin/quota/bindings/{_bid_cu}", headers=ADMIN, timeout=15)
 
     finally:
         try:
