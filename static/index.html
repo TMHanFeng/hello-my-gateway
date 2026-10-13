@@ -1262,11 +1262,11 @@ function providerCardHTML(p, pmodels, i) {
     <div class="card provider-card" draggable="true" data-prov-id="${esc(p.id)}" style="animation-delay:${Math.min(i * 40, 400)}ms">
       <div class="card-head">
         <div>
-          <div class="card-title"><span class="drag-handle" title="拖拽排序">⠿</span> 🔌 ${esc(p.name)}<span class="provider-id-tag">${esc(p.id)}</span></div>
+          <div class="card-title"><span class="drag-handle" title="拖拽排序">⠿</span> 🔌 ${esc(p.name)}<span class="provider-id-tag">${esc(p.id)}</span><span class="pq-inline" data-pq-inline="${esc(p.id)}"></span></div>
           <div class="card-sub">${esc(p.base_url)}${p.proxy_url ? ` <span class="badge" style="background:rgba(167,139,250,.14);color:#a78bfa;border:1px solid rgba(167,139,250,.3)" title="代理: ${esc(p.proxy_url)}">🛡️ 代理</span>` : ''} · key: ${masked}</div>
         </div>
         <div class="btn-row">
-          ${provBadge(p.protocol)}<span class="pq-inline" data-pq-inline="${esc(p.id)}"></span>
+          ${provBadge(p.protocol)}
           <span class="badge b-openai">${pmodels.length} 个模型</span>
           ${grpSettings().models ? `<button class="btn btn-ghost btn-sm" title="分组收纳" onclick="grpAssignMenu(event,'providerGroups','${jsq(p.id)}')">📂</button>` : ''}
           <button class="btn btn-ghost btn-sm" onclick="editProvider('${p.id}')">编辑</button>
