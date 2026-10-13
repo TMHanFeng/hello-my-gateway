@@ -3,7 +3,7 @@
 """
 自定义余量脚本共享库：电脑 B「AI 额度控制台」(8766) 桥接逻辑
 ============================================================
-五个平台脚本（minimax/zhipu/mimo/qianfan/deepseek，文件名即查询平台）共用本库，
+五个平台脚本（console_minimax/console_zhipu/console_mimo/console_qianfan/console_deepseek，console_ 前缀标明第三方数据源=电脑B额度控制台，后缀即查询平台）共用本库，
 下划线前缀 = /admin/quota/scripts 扫描跳过、执行器 script_id 白名单拒绝，不会被当成脚本绑定。
 
 供网关余量监控「自定义获取（脚本）」模式调用，执行器契约见
