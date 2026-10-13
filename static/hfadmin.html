@@ -5447,6 +5447,7 @@ async function pqFillEditSection(pid) {
   document.getElementById('pqq-on').checked = !!(b && b.enabled);
   document.getElementById('pqq-fields').style.display = (b && b.enabled) ? '' : 'none';
   document.getElementById('pqq-mode').value = (b && b.platform === 'custom') ? 'custom' : 'auto';
+  pqModeChange();  // v2.22.11 修：按绑定平台切字段显隐，custom 绑定打开弹窗不再误显 auto 字段
   const platSel = document.getElementById('pqq-platform');
   platSel.innerHTML = Object.entries(quotaPlatforms).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
   platSel.value = (b && b.platform && b.platform !== 'custom') ? b.platform : (Object.keys(quotaPlatforms)[0] || '');
