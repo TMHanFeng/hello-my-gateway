@@ -2935,7 +2935,7 @@ def main():
         r = chat("zzcirc", content="hi")
         check("T45j10 删除绑定即解除熔断(200)", r.status_code == 200, r.status_code)
 
-        # ===== T45k（v2.22.5/v2.22.5→v2.22.5）双面板静态接线：熔断开关/原因码/供应商卡片监控区块 =====
+        # ===== T45k（v2.22.5→v2.22.6）双面板静态接线：熔断开关/原因码/卡片内联余量+编辑弹窗监控区 =====
         check("T45k1 双面板熔断开关+原因码在位(qs-circuit/设置读写/provider_quota_exhausted chip+detail)",
               all(s in _hf for s in ('id="qs-circuit"', "quotaSettingsCache.circuit_enabled",
                                      "circuit_enabled: document.getElementById('qs-circuit')",
@@ -2943,23 +2943,37 @@ def main():
               and all(s in _idx for s in ('id="qs-circuit"', "quotaSettingsCache.circuit_enabled",
                                           "circuit_enabled: document.getElementById('qs-circuit')",
                                           "provider_quota_exhausted: ['余量熔断'", "case 'provider_quota_exhausted':")), None)
-        check("T45k2 双面板供应商监控区块在位(区块渲染/全部bars/二级弹窗/custom模式/两载入点)",
-              all(s in _hf for s in ("function pqChipHtml", "function pqBarRowHtml", "function provQuotaBlockHtml",
-                                     "async function decorateProvQuota", "async function refreshProvQuota",
-                                     'id="overlay-quotaprov"', 'id="pqq-params"', "body.params_raw = raw",
-                                     "data-pq-reset", "pqf-ok",
-                                     "decorateProvQuota();  // 供应商卡片余量徽章（v2.22.5，fire-and-forget）",
-                                     "decorateProvQuota();  // 供应商卡片徽章随余量刷新同步"))
-              and all(s in _idx for s in ("function pqChipHtml", "function pqBarRowHtml", "function provQuotaBlockHtml",
-                                          "async function decorateProvQuota", "async function refreshProvQuota",
-                                          'id="overlay-quotaprov"', 'id="pqq-params"', "body.params_raw = raw",
-                                          "data-pq-reset", "pqf-ok",
-                                          "decorateProvQuota();  // 供应商卡片余量徽章（v2.22.5，fire-and-forget）",
-                                          "decorateProvQuota();  // 供应商卡片徽章随余量刷新同步"))
-              and "prov-quota-block" in _hf and "prov-quota-block" in _idx
-              and "prov-quota-line" not in _hf and "prov-quota-line" not in _idx
-              and "dataset.provId || card.dataset.providerDrag" in _hf
-              and "dataset.provId || card.dataset.providerDrag" in _idx, None)
+        # v2.22.6：卡片外层「套餐/余额监控」区块取消——徽章右侧内联一句话（剩余余额 / bar 已用/总量），
+        # 配置入口整体迁入供应商编辑弹窗（pqq-section），旧区块渲染链与独立二级弹窗必须无残留
+        check("T45k2 双面板卡片内联余量在位(pq-inline 挂载点/内联渲染/bars 绝对值+余额两形态/两载入点)",
+              all(s in _hf for s in ("data-pq-inline=", "function provQuotaInlineHtml", "function pqFmtAbs",
+                                     "剩余余额：", "async function decorateProvQuota",
+                                     "[data-pq-inline]",
+                                     "decorateProvQuota();  // 卡片头部内联余量（v2.22.6，fire-and-forget）",
+                                     "decorateProvQuota();  // 卡片内联余量随余量刷新同步（v2.22.6）"))
+              and all(s in _idx for s in ("data-pq-inline=", "function provQuotaInlineHtml", "function pqFmtAbs",
+                                          "剩余余额：", "async function decorateProvQuota",
+                                          "[data-pq-inline]",
+                                          "decorateProvQuota();  // 卡片头部内联余量（v2.22.6，fire-and-forget）",
+                                          "decorateProvQuota();  // 卡片内联余量随余量刷新同步（v2.22.6）")), None)
+        check("T45k3 双面板旧区块/独立二级弹窗零残留(prov-quota-block/pqf-/pq-chip/overlay-quotaprov/showProvQuotaModal/refreshProvQuota)",
+              all(s not in _hf for s in ("prov-quota-block", "pqb-", "pqf-ok", "pq-chip", "data-pq-reset",
+                                         'id="overlay-quotaprov"', "showProvQuotaModal", "submitProvQuotaModal",
+                                         "refreshProvQuota", "pqq-enabled", 'id="pqq-title"'))
+              and all(s not in _idx for s in ("prov-quota-block", "pqb-", "pqf-ok", "pq-chip", "data-pq-reset",
+                                              'id="overlay-quotaprov"', "showProvQuotaModal", "submitProvQuotaModal",
+                                              "refreshProvQuota", "pqq-enabled", 'id="pqq-title"')), None)
+        check("T45k4 双面板编辑弹窗监控区接线(pqq-section 主开关/回填/随保存提交/停用/解除+custom 模式保留)",
+              all(s in _hf for s in ('id="pqq-section"', 'id="pqq-on"', 'id="pqq-fields"', 'id="pqq-params"',
+                                     "function pqFillEditSection", "function pqSaveFromEdit", "function pqDeleteFromEdit",
+                                     "function pqOnToggle", "body.params_raw = raw",
+                                     "pqFillEditSection(id);", "await pqSaveFromEdit(editingProviderId)",
+                                     "if (_pqs) _pqs.style.display = 'none';"))
+              and all(s in _idx for s in ('id="pqq-section"', 'id="pqq-on"', 'id="pqq-fields"', 'id="pqq-params"',
+                                          "function pqFillEditSection", "function pqSaveFromEdit", "function pqDeleteFromEdit",
+                                          "function pqOnToggle", "body.params_raw = raw",
+                                          "pqFillEditSection(id);", "await pqSaveFromEdit(editingProviderId)",
+                                          "if (_pqs) _pqs.style.display = 'none';")), None)
         # ===== T45l（v2.22.5）自定义脚本绑定：params_raw 原样落库不解析（R5/R6）+ 脱敏 + scripts 端点 =====
         r = httpx.get(f"{BASE}/admin/quota/scripts", headers=ADMIN, timeout=15)
         check("T45l1 scripts 扫描端点(空目录返回空列表)",
