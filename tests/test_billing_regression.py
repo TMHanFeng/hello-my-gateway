@@ -2879,7 +2879,7 @@ def main():
         # ===== T45j（v2.22.5）供应商熔断联动：余量耗尽 fail-close + reset_at/回升自愈 + 开关旁路 =====
         # 夹具：zzark(zzcirc 池/circ-a 模型，专用大额度夹具防既有 token 配额抢先拒绝) + deepseek 绑定(base_url=mock)。
         # 耗尽态直写 quota_snapshots.payload（熔断推导只读快照，不看 platform 种类），reload 清 5s 双缓存。
-        def _circ_payload(exhausted: bool, bars_kind: bool):
+        def _circ_payload(exhausted: bool, bars_kind: bool, reset_null: bool = False):
             _now = int(time.time())
             if not exhausted:
                 pl = {"status": "ok", "plan": "t", "bars": None, "balance": 124.11,
@@ -2887,7 +2887,8 @@ def main():
             elif bars_kind:
                 pl = {"status": "ok", "plan": "t", "bars": [
                     {"label": "5 小时窗口", "total": 100, "used": 100, "used_pct": 100.0,
-                     "remaining_pct": 0.0, "detail": "已用 100 / 100", "reset_at": _now + 3600}],
+                     "remaining_pct": 0.0, "detail": "已用 100 / 100",
+                     "reset_at": None if reset_null else _now + 3600}],
                     "balance": None, "symbol": "", "sub": "", "available": None,
                     "error": "", "fetched_at": _now}
             else:
@@ -2941,6 +2942,31 @@ def main():
         httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
         r = chat("zzcirc", content="hi")
         check("T45j9 开关重开熔断即恢复生效(503)", r.status_code == 503, r.status_code)
+        _set_snap(_bid_circ, _circ_payload(True, True, reset_null=True))
+        httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
+        r = chat("zzcirc", content="hi")
+        check("T45j11 bars型 100% 且 reset_at=null(固定套餐型/MiMo 形态, v2.22.14) → 熔断(503)",
+              r.status_code == 503, r.status_code)
+        check("T45j12 null 熔断无固定恢复时刻(reset_at=null+自愈文案)",
+              any(s.get("reason") == "provider_quota_exhausted"
+                  and (s.get("detail") or {}).get("reset_at") is None
+                  and "刷新后自动恢复" in (s.get("detail") or {}).get("reason_detail", "")
+                  for s in reject_steps("zzcirc")),
+              [s.get("detail") for s in reject_steps("zzcirc")])
+        _set_snap(_bid_circ, json.dumps({
+            "status": "ok", "plan": "t",
+            "bars": [{"label": "套餐", "total": 100, "used": 20, "used_pct": 20.0,
+                      "remaining_pct": 80.0, "detail": "x", "reset_at": None}],
+            "balance": 0, "symbol": "¥", "sub": "", "available": None,
+            "error": "", "fetched_at": int(time.time())}, ensure_ascii=False))
+        httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
+        r = chat("zzcirc", content="hi")
+        check("T45j13 bars 未满+balance=0 并存 → 余额同样熔断(503, v2.22.14 去 not bars 门槛)",
+              r.status_code == 503, r.status_code)
+        _set_snap(_bid_circ, _circ_payload(False, True))
+        httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
+        r = chat("zzcirc", content="hi")
+        check("T45j14 bars 未满+余额回升 → 恢复路由(200)", r.status_code == 200, r.status_code)
         httpx.delete(f"{BASE}/admin/quota/bindings/{_bid_circ}", headers=ADMIN, timeout=15)
         httpx.post(f"{BASE}/admin/reload", headers=ADMIN, timeout=30)
         r = chat("zzcirc", content="hi")

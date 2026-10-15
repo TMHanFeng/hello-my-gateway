@@ -876,8 +876,9 @@ async def provider_circuit(provider_id: str) -> dict | None:
     """惰性推导供应商是否被余量熔断（零状态表：每次从 quota_snapshots 重推，重启自然恢复）。
 
     判定口径（仅 source=provider 且 enabled=1 的绑定，任一命中即熔断；多绑定取最晚恢复时刻）：
-    - bars 型：任一条 used_pct>=100 且 reset_at>now → 熔断到该 reset_at（多条取 max）；
-    - balance 型：balance<=0 → 熔断至下次余量刷新回升（轮询即自愈，reset_at=0 表示无固定时刻）；
+    - bars 型：任一条 used_pct>=100 且未到 reset_at → 熔断到该 reset_at（多条取 max）；
+      reset_at 空（固定套餐型无重置时刻，如 MiMo 套餐额度）同样熔断，熔至下次余量刷新回升；
+    - balance 型：balance<=0 → 熔断至下次余量刷新回升（轮询即自愈；与 bars 并存时同样生效）；
     - error/unset/pending 不熔断（无证据不误杀，Q5 fail-close 指已确认耗尽时拒绝）。
     返回 {"reset_at", "binding", "bar", "detail"} 或 None=不熔断。"""
     if not provider_id or not circuit_enabled():
@@ -900,11 +901,14 @@ async def provider_circuit(provider_id: str) -> dict | None:
                 reset_at = float(b.get("reset_at") or 0)
             except (TypeError, ValueError):
                 continue
-            if used_pct >= 100 and reset_at > now:
+            if used_pct >= 100 and (reset_at <= 0 or reset_at > now):
                 label = b.get("label") or "额度"
-                hits.append((reset_at, name, label, f"「{label}」已用尽"))
+                if reset_at > 0:
+                    hits.append((reset_at, name, label, f"「{label}」已用尽"))
+                else:  # 无重置时刻：熔至下次刷新回升，同 balance 型自愈语义
+                    hits.append((0.0, name, label, f"「{label}」已用尽，等待下次余量刷新后自动恢复"))
         bal = payload.get("balance")
-        if bal is not None and not bars:
+        if bal is not None:
             try:
                 if float(bal) <= 0:
                     hits.append((0.0, name, "", "账户余额已耗尽，等待下次余量刷新后自动恢复"))
@@ -912,7 +916,7 @@ async def provider_circuit(provider_id: str) -> dict | None:
                 continue
     if not hits:
         return None
-    hits.sort(key=lambda h: h[0], reverse=True)  # 最晚恢复时刻代表整组（bars 恒排前：reset_at>0）
+    hits.sort(key=lambda h: h[0], reverse=True)  # 最晚恢复时刻代表整组（同为 0 时按入列序，bars 先于 balance）
     reset_at, binding, bar, detail = hits[0]
     return {"reset_at": reset_at, "binding": binding, "bar": bar, "detail": detail}
 
