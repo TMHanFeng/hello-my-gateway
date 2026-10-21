@@ -1,5 +1,6 @@
 import httpx
 import json
+import logging
 import re
 import time
 import uuid
@@ -8,9 +9,28 @@ from typing import AsyncGenerator
 from app.core.models import ChatCompletionRequest, ChatCompletionResponse, UsageInfo, Choice, ChoiceMessage, cached_tokens_of
 from app.core import reasoning
 
+logger = logging.getLogger(__name__)
+
 
 class RateLimitError(Exception):
     pass
+
+
+def _extract_stream_usage(line: str) -> dict | None:
+    """从一条 SSE data 行里取 usage 的「数字部分」。
+
+    流式 usage 帧形如 data: {"choices":[],"usage":{"prompt_tokens":100,...}}。
+    只保留 prompt/completion/total 三个数字——正文动辄几十万 token，绝不入日志。
+    """
+    try:
+        obj = json.loads(line[6:].strip())
+    except Exception:
+        return None
+    usage = obj.get("usage") if isinstance(obj, dict) else None
+    if not isinstance(usage, dict):
+        return None
+    out = {k: usage.get(k) for k in ("prompt_tokens", "completion_tokens", "total_tokens")}
+    return out if any(v for v in out.values()) else None
 
 
 class OpenAIProvider:
@@ -264,39 +284,55 @@ class OpenAIProvider:
                                       no_stream_options=no_stream_options)
         splitter = reasoning.ThinkTagSplitter()
         done_sent = False
-        async with self.client.stream(
-            "POST",
-            f"{self.base_url}/chat/completions",
-            json=payload,
-            headers=self._headers(),
-        ) as resp:
-            if resp.status_code == 429:
-                raise RateLimitError("upstream 429")
-            try:
-                resp.raise_for_status()
-            except httpx.HTTPStatusError as e:
-                # 流式错误体必须在 with 退出前读出：流关闭后 pool 层的 aread() 拿到空，
-                # 上游真实原因（如上下文超限的 400 文案）会整体丢失
+        # v2.17.30：流式上游 usage（只留数字）。此前流式路径零日志，网关日志里完全看不到
+        # 这次调用——GLM-5.2 118 万 token 无明细事件即因此无法定位单次请求。
+        usage_seen: dict | None = None
+        status = 0
+        try:
+            async with self.client.stream(
+                "POST",
+                f"{self.base_url}/chat/completions",
+                json=payload,
+                headers=self._headers(),
+            ) as resp:
+                status = resp.status_code
+                if resp.status_code == 429:
+                    raise RateLimitError("upstream 429")
                 try:
-                    _body = (await resp.aread()).decode("utf-8", "replace")
-                except Exception:
-                    _body = ""
-                if _body:
-                    _prefix = e.args[0] if e.args else str(e)
-                    e.args = (f"{_prefix} | 上游响应: {_body[:300]}",)
-                raise
-            async for line in resp.aiter_lines():
-                if line.startswith("data: "):
-                    if line[6:].strip() == "[DONE]":
-                        done_sent = True
-                    else:
-                        line = self._split_think_line(line, splitter)
-                    yield line + "\n\n"
-                elif line.strip() == "":
-                    continue
-            # 部分上游（MiniMax 等）不发 [DONE]：补一条终结符，避免客户端挂起等待
-            if not done_sent:
-                yield "data: [DONE]\n\n"
+                    resp.raise_for_status()
+                except httpx.HTTPStatusError as e:
+                    # 流式错误体必须在 with 退出前读出：流关闭后 pool 层的 aread() 拿到空，
+                    # 上游真实原因（如上下文超限的 400 文案）会整体丢失
+                    try:
+                        _body = (await resp.aread()).decode("utf-8", "replace")
+                    except Exception:
+                        _body = ""
+                    if _body:
+                        _prefix = e.args[0] if e.args else str(e)
+                        e.args = (f"{_prefix} | 上游响应: {_body[:300]}",)
+                    raise
+                async for line in resp.aiter_lines():
+                    if line.startswith("data: "):
+                        if line[6:].strip() == "[DONE]":
+                            done_sent = True
+                        else:
+                            # usage 帧每流通常只有一次：子串预筛后再解析，热路径零额外开销
+                            if usage_seen is None and '"usage"' in line:
+                                usage_seen = _extract_stream_usage(line)
+                            line = self._split_think_line(line, splitter)
+                        yield line + "\n\n"
+                    elif line.strip() == "":
+                        continue
+                # 部分上游（MiniMax 等）不发 [DONE]：补一条终结符，避免客户端挂起等待
+                if not done_sent:
+                    yield "data: [DONE]\n\n"
+        finally:
+            # 流结束/中断都记一行上游 usage（只记数字）：与非流式的 [openai upstream raw] 同形，
+            # 便于统一检索「某模型某次调用到底用了多少 token」
+            logger.debug(
+                f"[openai upstream raw] model={model_name} stream=1 status={status} "
+                f"usage={usage_seen if usage_seen else '<上游未返回 usage>'}"
+            )
 
     async def speedtest(self, model_name: str) -> dict:
         payload = {

@@ -25,6 +25,14 @@ from app.core.quota_providers import provider_circuit  # 供应商余量熔断�
 logger = logging.getLogger(__name__)
 
 
+# 输入规模估算安全系数（v2.17.30）：估算器对「输入 token 数」实测低估 1.4~2 倍
+# （CJK 1 字 1 token 的假设对多数上游 tokenizer 偏乐观——实测 call_metrics 里
+# estimated/prompt 低至 0.51）。不放大就会让超窗请求一路打到上游才报 400：
+# 白等上游往返、拖长 fallback 链、还把请求降级到 ctx 更大的模型继续烧钱。
+# 1.0 = 关闭（旧口径）。config.json 的 estimate_safety_factor 可覆盖。
+_EST_SAFETY_DEFAULT = 2.0
+
+
 @dataclass
 class ModelEntry:
     id: str
@@ -41,6 +49,9 @@ class ModelEntry:
     refresh_time: str = ""
     timezone: str = "Asia/Shanghai"
     context_window: int = 0
+    # v2.17.30 输入规模硬上限（0=不限）：输入估算超过此值直接判 prompt_too_large 跳过本候选，
+    # 让「无候选能承载」快速失败（400）而不是沿 fallback 链降级到 ctx 更大的模型继续烧钱。
+    max_input_tokens: int = 0
     max_concurrency: int = 0  # 0 = unlimited (no semaphore gating)
     timeout_seconds: int | None = None  # None=系统默认120s；0=无限等待（本地非流式慢模型）；>0=指定秒数
     billing_mode: str = "token"
@@ -313,6 +324,7 @@ class ModelPool:
                 refresh_time=m.get("refresh_time", ""),
                 timezone="Asia/Shanghai",
                 context_window=m.get("context_window", 0),
+                max_input_tokens=int(m.get("max_input_tokens", 0) or 0),
                 max_concurrency=m.get("max_concurrency", 0),
                 timeout_seconds=(None if m.get("timeout_seconds") in (None, "") else int(m["timeout_seconds"])),
                 billing_mode=m.get("billing_mode", "token"),
@@ -696,6 +708,17 @@ class ModelPool:
 
         return True, "ok", None, snap
 
+    def _est_safety_factor(self) -> float:
+        """输入规模估算安全系数：config.json → estimate_safety_factor，默认 _EST_SAFETY_DEFAULT。
+
+        1.0 = 关闭（旧口径：估算值直接与 context_window 比较）。
+        """
+        try:
+            v = float(self.config.get("estimate_safety_factor", _EST_SAFETY_DEFAULT) or 0)
+        except (TypeError, ValueError, AttributeError):
+            v = _EST_SAFETY_DEFAULT
+        return v if v > 0 else 1.0
+
     def _invalidate_quota_cache(self, model_id: str):
         """该模型发生计费/调用后调用：使配额预检缓存立即失效，保证下一次预检读到最新用量"""
         self._quota_cache.pop(model_id, None)
@@ -816,10 +839,23 @@ class ModelPool:
             remaining = int(entry.cooldown_until - now)
             return False, "cooldown", {"remaining_sec": remaining}
 
-        if entry.context_window > 0 and estimated_tokens > entry.context_window:
+        # v2.17.30 输入规模硬上限（模型级 max_input_tokens，0=不限）：显式拒绝超大输入，
+        # 避免请求沿 fallback 链一路降级到 ctx 更大的模型继续烧钱。未配置时行为与旧版完全一致。
+        if entry.max_input_tokens > 0 and est_input > entry.max_input_tokens:
+            return False, "prompt_too_large", {
+                "estimated": est_input,
+                "limit": entry.max_input_tokens,
+            }
+
+        # 上下文窗口门槛：估算器实测低估 1.4~2 倍，不放大就会让超窗请求打到上游才报 400。
+        # 只对「输入」放大——max_tokens 是客户端声明的输出上限（已知值），不该再放大。
+        out_cap = max(0, estimated_tokens - est_input)
+        eff_win = int(est_input * self._est_safety_factor()) + out_cap
+        if entry.context_window > 0 and eff_win > entry.context_window:
             return False, "context_exceeded", {
                 "estimated": estimated_tokens,
                 "window": entry.context_window,
+                "eff_estimated": eff_win,
             }
 
         return True, "ok", None
@@ -1200,7 +1236,13 @@ class ModelPool:
             hit = max(0, min(hit, p)) if p > 0 else 0
             await db.add_cache_usage(entry.id, hit, max(0, p - hit), int(completion_tokens or 0))
         except Exception:
-            logger.debug(f"[cache_stats] 写入失败 model={entry.id}", exc_info=True)
+            # 防御：异常处理器自身不能再抛（entry 误传字符串时 entry.id 会二次抛错，
+            # 把 finally 事务带崩 —— 流式路径曾因此整体回滚）
+            try:
+                _mid = entry.id
+            except Exception:
+                _mid = entry
+            logger.debug(f"[cache_stats] 写入失败 model={_mid}", exc_info=True)
 
 
     async def _hydrate_metrics(self, entry: ModelEntry):
@@ -1348,7 +1390,9 @@ class ModelPool:
                                 if not billed:  # 问题24：同一请求只计费一次
                                     try:
                                         billed = True
-                                        await self._settle_stream_tokens(entry, captured)
+                                        # v2.17.30：明细与总额同事务入账（不再依赖流的 finally）
+                                        await self._settle_stream_tokens(entry, captured, detail=self._stream_detail(
+                                            entry, req, decision_ctx, estimated, usage_detail, t0))
                                     except Exception:
                                         # 入账抛错时回退 billed，交由 finally 兜底重试，避免静默漏计
                                         billed = False
@@ -1373,7 +1417,8 @@ class ModelPool:
                 if captured > 0 and not billed:
                     # 问题24 兜底：usage 已捕获但尚未入账（如 usage 在最后一个 chunk 后才被解析）
                     try:
-                        await self._settle_stream_tokens(entry, captured)
+                        await self._settle_stream_tokens(entry, captured, detail=self._stream_detail(
+                            entry, req, decision_ctx, estimated, usage_detail, t0))
                     except Exception:
                         logger.warning(
                             f"[流式计费兜底失败] usage 已捕获但两次入账均抛错，需人工核查 "
@@ -1389,30 +1434,60 @@ class ModelPool:
                         await db.add_model_call(entry.id, 0)
                     except Exception:
                         logger.warning(f"[流式缺失usage] 补记调用次数失败 (模型={entry.id})")
+                    # 无 usage 可结算，但这次调用在明细层仍要留痕（否则事后完全查不到这次调用）
+                    if decision_ctx:
+                        try:
+                            await db.log_decision(decision_ctx["pool"], decision_ctx["requested"], entry.id,
+                                                  decision_ctx["estimated"], decision_ctx["steps"], decision_ctx["caller"],
+                                                  actual_tokens=0)
+                        except Exception:
+                            logger.warning(f"[决策日志写入失败] model={entry.id}", exc_info=True)
                 if captured > 0:
-                    # 问题22：写校准样本 + 增量更新 EMA；失败不影响主流程
+                    # v2.17.30：校准样本（call_metrics）与决策记录已随「入账」同事务落库，此处不再重复写——
+                    # 原来挂在本 finally 的明细在客户端断开/取消时会被取消信号打断而整组回滚（总额在、明细丢）。
+                    # 本块只保留 EMA 增量与缓存计费统计（纯内存/独立表，不影响明细一致性）。
                     try:
-                        await db.add_call_metric(entry.id, estimated or None, usage_detail.get("prompt_tokens"),
-                                                 usage_detail.get("completion_tokens"), captured,
-                                                 (req.max_tokens if req is not None else 0) or 0, latency_ms)
                         self._update_metrics_ema(entry, captured, latency_ms, usage_detail.get("completion_tokens"))
                     except Exception:
-                        logger.debug(f"[call_metrics] 流式样本写入失败 model={entry.id}", exc_info=True)
+                        logger.debug(f"[metrics EMA] 流式增量更新失败 model={entry.id}", exc_info=True)
                     if entry.cost_enabled:
                         # 缓存计费统计（成功流）：与非流式 execute() 同口径
+                        # 注意：必须传 entry（ModelEntry），传 entry.id（字符串）会让函数内
+                        # entry.id 抛 AttributeError，并把 finally 事务一起带崩。
                         await self._record_cache_usage(entry, usage_detail.get("prompt_tokens"),
                                                        usage_detail.get("completion_tokens"),
                                                        usage_detail.get("cached_tokens"))
-                if decision_ctx and not stream_failed:
-                    # v2.10.8 决策日志后置：流结束时一次性写入（含 final actual_tokens），计费不依赖本记录
-                    try:
-                        await db.log_decision(decision_ctx["pool"], decision_ctx["requested"], entry.id,
-                                              decision_ctx["estimated"], decision_ctx["steps"], decision_ctx["caller"],
-                                              actual_tokens=captured or 0)
-                    except Exception:
-                        logger.warning(f"[决策日志写入失败] model={entry.id}", exc_info=True)
+            # v2.17.30：流式结算可观测性——此前流式路径零日志，"上游请求日志"与"明细"两处全盲，
+            # 大额调用只能从天级总数反推（GLM-5.2 118 万 token 无明细事件即由此而来）。
+            if stream_failed and captured > 0:
+                logger.warning(
+                    f"[流式中断-已计费] model={entry.id} tokens={captured} "
+                    f"prompt={usage_detail.get('prompt_tokens')} latency_ms={latency_ms} "
+                    f"（明细已随入账同事务落库，不会因中断丢失）"
+                )
+            logger.debug(
+                f"[流式结算] model={entry.id} captured={captured} prompt={usage_detail.get('prompt_tokens')} "
+                f"completion={usage_detail.get('completion_tokens')} latency_ms={latency_ms} failed={stream_failed}"
+            )
 
-    async def _settle_stream_tokens(self, entry: ModelEntry, tokens: int):
+    def _stream_detail(self, entry: ModelEntry, req, decision_ctx: dict | None,
+                       estimated: int, usage_detail: dict, t0: float) -> dict:
+        """流式「明细」入账载荷（call_metrics 校准样本 + decision_log 决策记录）。
+
+        v2.17.30：明细随「总额」同事务落库（见 _settle_stream_tokens）——不再挂在流的 finally 上。
+        latency_ms 是写入时刻的已耗时：OpenAI 系流式 usage 在末帧才到，故与整流耗时基本一致；
+        少数上游提前报 usage 时会偏小（只影响吞吐校准样本，不影响计费口径）。
+        """
+        return {
+            "estimated": estimated or None,
+            "prompt_tokens": usage_detail.get("prompt_tokens"),
+            "completion_tokens": usage_detail.get("completion_tokens"),
+            "max_tokens": (req.max_tokens if req is not None else 0) or 0,
+            "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+            "decision_ctx": decision_ctx,
+        }
+
+    async def _settle_stream_tokens(self, entry: ModelEntry, tokens: int, detail: dict | None = None):
         """问题24：按流式真实 usage.total_tokens 入账，计费口径与非流式 execute() 一致。
 
         计费单位一致：request 型按次记 1，token 型按真实 token 数。差异在于：流式路径的
@@ -1420,7 +1495,14 @@ class ModelPool:
         one_time 从不预扣，故必须在此入账。
         v2.11.39：整组入账合并为单一事务（3~5 commit → 1）——中途入账半写失败时整组回滚，
         finally 兜底重试不会再叠加重复的 log_request。
+
+        v2.17.30（GLM-5.2 118 万 token 无明细事件）：detail 非空时，call_metrics 校准样本与
+        decision_log 决策记录与「总额」在同一事务内一并落库。
+        此前二者写在流生成器的 finally 里——客户端断开/取消时 finally 链被取消信号打断，
+        事务整体回滚：总额（usage 到达即单独提交）留存而明细全丢，事后无法追溯单次调用
+        （10-19 63 万 / 10-21 118 万两次同型事件）。改为与总额同生共死。
         """
+        detail = detail or {}
         async with db.bulk():
             db.log_request(entry.id, tokens)
             self._invalidate_quota_cache(entry.id)
@@ -1437,6 +1519,22 @@ class ModelPool:
                 await self._charge_rolling_5h(entry, charge)
             elif entry.billing_mode == "token":
                 await db.add_daily_usage(entry.id, charge)
+            # ── 明细同事务（与总额同 commit：总额在、明细必在）──
+            if detail:
+                try:
+                    await db.add_call_metric(entry.id, detail.get("estimated"), detail.get("prompt_tokens"),
+                                             detail.get("completion_tokens"), tokens,
+                                             detail.get("max_tokens") or 0, detail.get("latency_ms"))
+                except Exception:
+                    logger.debug(f"[call_metrics] 流式样本写入失败 model={entry.id}", exc_info=True)
+                dctx = detail.get("decision_ctx")
+                if dctx:
+                    try:
+                        await db.log_decision(dctx["pool"], dctx["requested"], entry.id,
+                                              dctx["estimated"], dctx["steps"], dctx["caller"],
+                                              actual_tokens=tokens)
+                    except Exception:
+                        logger.warning(f"[决策日志写入失败] model={entry.id}", exc_info=True)
 
 
     async def execute_embedding(self, entry: ModelEntry, req) -> tuple[dict, int]:
