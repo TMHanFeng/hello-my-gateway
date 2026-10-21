@@ -568,6 +568,23 @@ function bindDrag() {
   });
 }
 async function savePoolCardOrder(list) {
+  // ── v2.17.26 写回前断言：DOM 组数 < 服务端当前组数 → 拒绝写回 ──
+  // 判据只比「组数」不比「成员数」：模型池页的 setPoolMode 可能把专属池过滤掉，
+  // 专属池成员不进 DOM 是正常的（v2.17.25 的 render-only 保留已处理成员表），
+  // 但**整组在 DOM 里消失**永远是异常——分组渲染不依赖成员是否存在，只要组对象
+  // 存在就会输出 .grp-section。所以「DOM 组数少」= 分组数据真的丢了或渲染崩了。
+  // 服务端已加 force_clear 硬守卫兜底，这里是**前端第一道防线**：不出网就不出事。
+  try {
+    const domGrpCount = list.querySelectorAll(".grp-section[data-grp]").length - 1;  // -1 扣掉 __ungrouped__
+    const sv = await api("/admin/ui_groups");
+    const svList = (sv && sv.ui_groups && sv.ui_groups.poolGroups) || [];
+    if (domGrpCount < svList.length) {
+      toast(`检测到分组数据可能丢失（本地 DOM ${domGrpCount} 组 vs 服务端 ${svList.length} 组），已拒绝写回，请联系管理员`, "err", 12000);
+      return;
+    }
+  } catch (e) {
+    /* 服务端读不到时不阻断用户拖拽——写回会命中后端 force_clear 守卫，双重兜底 */
+  }
   grpSyncFromDOM("poolGroups", list, "[data-pool-card]", "poolCard");
   const domNames = [...list.querySelectorAll("[data-pool-card]")].map(el => el.dataset.poolCard);
   const allOthers = Object.keys(poolLookup || {}).filter(n => n !== "auto" && n !== "兜底池");

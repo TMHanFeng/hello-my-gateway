@@ -2708,7 +2708,10 @@ def main():
         # 避免这个用例顺手覆盖掉生产分组（旧的整表 PUT 就是事故的成因之一）。
         _ugset = {"poolGroups": [{"id": "gzz", "name": "T41组", "collapsed": False,
                                   "members": ["zzgrp", "zzsw"]}]}
-        httpx.put(f"{BASE}/admin/ui_groups?force=1", headers=ADMIN, json=_ugset, timeout=15)
+        # v2.17.26：整表替换会清掉服务端已存在的分组（有成员→整组消失），光带 ?force=1
+        # 不够——第二道守卫要求 body 里显式带 force_clear=true（前端从不带，人工确认才带）。
+        httpx.put(f"{BASE}/admin/ui_groups?force=1", headers=ADMIN,
+                  json={**_ugset, "force_clear": True}, timeout=15)
         r = httpx.post(f"{BASE}/admin/pools/zzgrp/rename", headers=ADMIN,
                        json={"new_name": "zzgrp2"}, timeout=15)
         _ugnow = httpx.get(f"{BASE}/admin/ui_groups", headers=ADMIN, timeout=15).json().get("ui_groups") or {}
@@ -2787,7 +2790,9 @@ def main():
         _r43c = httpx.put(f"{BASE}/admin/ui_groups", headers=ADMIN, json=_shrink, timeout=15)
         _ug_m = httpx.get(f"{BASE}/admin/ui_groups", headers=ADMIN, timeout=15).json().get("ui_groups") or {}
         _m_mid = next((g.get("members") for g in (_ug_m.get("poolGroups") or []) if g.get("id") == "gzz43"), None)
-        _r43f = httpx.put(f"{BASE}/admin/ui_groups?force=1", headers=ADMIN, json=_shrink, timeout=15)
+        # v2.17.26：_shrink 是「有意把有成员的组清成 0」——第二道守卫要求 body 带 force_clear=true
+        _r43f = httpx.put(f"{BASE}/admin/ui_groups?force=1", headers=ADMIN,
+                          json={**_shrink, "force_clear": True}, timeout=15)
         _ug_f = httpx.get(f"{BASE}/admin/ui_groups", headers=ADMIN, timeout=15).json().get("ui_groups") or {}
         _m_fin = next((g.get("members") for g in (_ug_f.get("poolGroups") or []) if g.get("id") == "gzz43"), None)
         check("T43c 成员数减少被拒(400)且不落盘，带 ?force=1 才放行",

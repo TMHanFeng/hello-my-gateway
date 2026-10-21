@@ -1744,9 +1744,13 @@ async def ui_groups_put(request: Request, _=Depends(verify_admin)):
     """保存分组数据（v2.17.25：按 kind 合并 + 收缩守卫；纯 UI 收纳数据，不影响路由/配额）。
 
     - **合并**：body 里没出现的 kind 一律保留服务端现值（缺 key ≠ 删除）。
-    - **守卫**：任何「减少」（维度清空 / 分组消失 / 组成员变少）都必须带 `?force=1`，
+    - **守卫（force）**：任何「减少」（维度清空 / 分组消失 / 组成员变少）都必须带 `?force=1`，
       否则 400，并在 detail 里说清将要丢掉什么。前端只在**用户明确删除**时带 force
       （取消归组 / 删分组 / 拖拽移出），其余一律拒绝。
+    - **守卫（force_clear，v2.17.26）**：body 里显式把「当前有成员的组」清成 0 成员
+      （无论是整组删除 `ng is None`，还是 `members=[]`），必须额外在 body 里带
+      `force_clear: true`；仅带 `?force=1` 不够。这是对恶意/误操作 PUT 的**第二道**
+      守卫——`?force=1` 会被拖拽移出成员的普通动作携带，但 `force_clear` 前端从不带。
 
     为什么默认拒绝：分组数据只有 config.json 一个存储点，误写一次就是永久丢失
     （2026-10-17 生产事故：16 个成员被整片抹掉，全程 200 OK、零提示）。
@@ -1760,6 +1764,9 @@ async def ui_groups_put(request: Request, _=Depends(verify_admin)):
     if len(json.dumps(body, ensure_ascii=False)) > 65536:
         raise HTTPException(status_code=400, detail="分组数据过大（上限 64KB）")
     force = (request.query_params.get("force") or "").lower() in ("1", "true", "yes")
+    # force_clear 只认 body 显式布尔值，不从 query 读——避免与 force 一起被脚本化绕过。
+    # 前端从不带这个标记：它是「运维兜底」通道，只在人工确认后手动 PUT 时使用。
+    force_clear = body.get("force_clear") is True
     config = load_config()
     cur = config.get("ui_groups")
     cur = cur if isinstance(cur, dict) else {}
@@ -1771,6 +1778,27 @@ async def ui_groups_put(request: Request, _=Depends(verify_admin)):
                       + "（如确为有意删除，请在确认后重试并附加 ?force=1）",
             "losses": losses,
         })
+    # ── v2.17.26 第二道守卫：即使带 force，把「当前有成员的组」清成 0 仍需 force_clear ──
+    # 判据来自 losses 本身：`kind_emptied`（整维度清空）与 `group_removed`（整组删除，after=0）
+    # 都是「有成员→0 成员」的形态。`members_shrunk`（15→14）不算清空，仍由 force 单挡。
+    # 之所以在 force 之后再加一层：?force=1 是前端拖拽移出成员的常规携带参数，
+    # 一次恶意/误操作的 PUT 可以轻易带上——force_clear 前端从不带，只能人工确认。
+    if force:
+        clearings = [x for x in losses
+                     if (x.get("type") == "kind_emptied" and (x.get("groups") or 0) > 0)
+                     or (x.get("type") == "group_removed" and (x.get("before") or 0) > 0)]
+        if clearings and not force_clear:
+            parts = []
+            for x in clearings[:5]:
+                if x.get("type") == "kind_emptied":
+                    parts.append(f"{x.get('kind')} 整个维度当前有 {x.get('groups')} 个分组")
+                else:
+                    parts.append(f"组「{x.get('name') or x.get('group')}」当前有 {x.get('before')} 个成员")
+            return JSONResponse(status_code=400, content={
+                "detail": "检测到有成员的组将被清空，已拒绝：" + "；".join(parts)
+                          + "（清空需 body 中带 force_clear=true）",
+                "clearings": clearings,
+            })
     config["ui_groups"] = merged
     save_config(config)
     write_ui_groups_last_good(merged)  # 已知良好快照：写坏之后一条命令回滚
