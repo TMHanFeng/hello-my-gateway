@@ -1113,14 +1113,22 @@ async def trim_call_metrics(keep_per_model: int = 500):
 
 
 async def add_call_metric(model_name: str, estimated_tokens: int | None, prompt_tokens: int | None,
-                          completion_tokens: int | None, total_tokens: int | None,
-                          max_tokens: int | None, latency_ms: float | None):
-    """问题22：写入一条成功调用校准样本（call_metrics 全量保留）。"""
+                           completion_tokens: int | None, total_tokens: int | None,
+                           max_tokens: int | None, latency_ms: float | None,
+                           status: str = "ok"):
+    """问题22：写入一条调用记录（call_metrics 全量保留，成功/失败均落盘）。
+
+    status 取值：
+      ok      - 成功调用（上游返回 usage）
+      429     - 上游 RateLimitError（配额/限流）
+      failed  - 流式中断/其他异常（captured=0 且 stream_failed）
+    """
     async with _maybe_lock():
         db = await _get_conn()
         await db.execute(
-            "INSERT INTO call_metrics (model_name, ts, estimated_tokens, prompt_tokens, completion_tokens, total_tokens, max_tokens, latency_ms) VALUES (?,?,?,?,?,?,?,?)",
-            (model_name, time.time(), estimated_tokens, prompt_tokens, completion_tokens, total_tokens, max_tokens, latency_ms),
+            "INSERT INTO call_metrics (model_name, ts, estimated_tokens, prompt_tokens, completion_tokens, total_tokens, max_tokens, latency_ms, status) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (model_name, time.time(), estimated_tokens, prompt_tokens, completion_tokens, total_tokens, max_tokens, latency_ms, status),
         )
         # 每模型有界性由 trim_call_metrics 低频批量裁剪保证（v2.11.40 起不再逐笔 DELETE）
         await _commit(db)

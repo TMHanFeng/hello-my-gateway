@@ -1287,6 +1287,14 @@ class ModelPool:
                 response = await provider.chat(req, entry.name, reasoning_fragment=fragment, timeout=dyn_timeout)
             except RateLimitError:
                 entry.cooldown_until = time.time() + 2
+                # 问题24：429 也写一条调用记录（此前失败请求完全不可见，
+                # 无法事后统计真实请求量与失败率）。
+                try:
+                    await db.add_call_metric(
+                        entry.id, None, None, None, None, None, 0,
+                        round((time.perf_counter() - t0) * 1000, 1), status="429")
+                except Exception:
+                    logger.debug(f"[call_metrics] 429 样本写入失败 model={entry.id}", exc_info=True)
                 raise
         latency_ms = (time.perf_counter() - t0) * 1000
         self._record_latency(entry, latency_ms)
@@ -1307,6 +1315,7 @@ class ModelPool:
                     tokens_used,
                     (req.max_tokens if req is not None else 0) or 0,
                     round(latency_ms, 1),
+                    status="ok",
                 )
             except Exception:
                 logger.debug(f"[call_metrics] 非流式样本写入失败 model={entry.id}", exc_info=True)
@@ -1442,6 +1451,14 @@ class ModelPool:
                                                   actual_tokens=0)
                         except Exception:
                             logger.warning(f"[决策日志写入失败] model={entry.id}", exc_info=True)
+                elif stream_failed:
+                    # 问题24：流式中断/429/超时——此前完全不可见，补一条 failed 记录
+                    try:
+                        await db.add_call_metric(
+                            entry.id, None, None, None, None, None, 0,
+                            round(latency_ms, 1), status="failed")
+                    except Exception:
+                        logger.warning(f"[call_metrics] 流式失败样本写入失败 model={entry.id}", exc_info=True)
                 if captured > 0:
                     # v2.17.30：校准样本（call_metrics）与决策记录已随「入账」同事务落库，此处不再重复写——
                     # 原来挂在本 finally 的明细在客户端断开/取消时会被取消信号打断而整组回滚（总额在、明细丢）。
