@@ -1291,7 +1291,7 @@ class ModelPool:
                 # 无法事后统计真实请求量与失败率）。
                 try:
                     await db.add_call_metric(
-                        entry.id, None, None, None, None, None, 0,
+                        entry.id, None, None, None, None, 0,
                         round((time.perf_counter() - t0) * 1000, 1), status="429")
                 except Exception:
                     logger.debug(f"[call_metrics] 429 样本写入失败 model={entry.id}", exc_info=True)
@@ -1455,7 +1455,7 @@ class ModelPool:
                     # 问题24：流式中断/429/超时——此前完全不可见，补一条 failed 记录
                     try:
                         await db.add_call_metric(
-                            entry.id, None, None, None, None, None, 0,
+                            entry.id, None, None, None, None, 0,
                             round(latency_ms, 1), status="failed")
                     except Exception:
                         logger.warning(f"[call_metrics] 流式失败样本写入失败 model={entry.id}", exc_info=True)
