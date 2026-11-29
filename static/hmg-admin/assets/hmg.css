@@ -32,6 +32,11 @@
   --accent: #5e6ad2;
   --accent-hover: #828fff;
   --accent-focus: #5e69d1;
+  /* 主按钮 hover 的填充单独一个 token：accent-hover #828fff 是「亮紫」，
+     白字压在上面只有 2.87:1（§审计实测，暗色同样不达标，不只是亮色）。
+     品牌要的「hover 更亮」用文字/图标 accent 表达即可，实心按钮的 hover 走「更深一档 + 上浮 + 辉光」，
+     语义两主题统一，白字 4.74:1 达标。 */
+  --accent-fill-hover: #5e69d1;
   --on-accent: #ffffff;
   --success: #27a644;
   --warning: #f2994a;   /* 语义扩展（工作单 §2.3，非品牌 token） */
@@ -46,8 +51,34 @@
   --focus-ring: rgba(94, 105, 209, .5);   /* 焦点环 = 2px primary-focus @50%（品牌 Elevation 4 段） */
 
   /* 表面/材质（暗色）：材料层级——半透明侧栏/顶栏内容下滑过，卡片顶缘微高光，浮层专用投影 */
-  --side-bg: rgba(19, 20, 24, .72);  /* v2.17.15 随 canvas 降彩度同步去靛 */
-  --topbar-bg: rgba(19, 21, 30, .72);
+  /* v2.17.28：材质真的透下来。.72 是「半透明的不透明」——模糊算做了，视觉上还是一块实板。
+     .38 让底下的氛围色场透上来，侧栏才读得出玻璃。配 --glass-rim 的镜面边缘补厚度。 */
+  --side-bg: rgba(19, 20, 24, .38);
+  --topbar-bg: rgba(19, 21, 30, .42);
+  --glass-sat: 1.65;                     /* backdrop 饱和提升：色场透上来时更「艳」 */
+  /* ── v2.17.29 光学玻璃：把「毛玻璃」从一层半透明膜升级成有折射结构的实体 ──
+     参考实现：designbookmark.com/motion 的 glass-lens（lens.css）。
+     它的玻璃之所以「像玻璃」，靠的不是 alpha，而是四层光学结构：
+       ① 定向镜面高光（窗户反射）——光有来处，玻璃才有面
+       ② 边缘折射暗带——厚玻璃边缘因光程变长而变暗，是「厚度」的唯一证据
+       ③ 边缘亮边 rim——边缘把光聚成一条细亮线
+       ④ 色散彩边——边缘处微弱的彩色分光
+     v2.17.28 只做了「透」+「色场」，缺的正是这四层，所以像一块半透明塑料板。 */
+  --glass-spec-a: .20;                  /* ① 镜面高光强度（实测 .085 时上亮下暗仅差 4.1，肉眼不可见 → 提到 .20） */
+  --glass-spec-b: .13;                   /* ① 次级高光（右下角小反光） */
+  --glass-refract-a: .22;                /* ② 边缘折射暗带强度 */
+  --glass-rim-hi: rgba(255, 255, 255, .34);   /* ③ 边缘亮线（暗色玻璃：边缘聚光成亮线） */
+  --glass-rim-lo: rgba(255, 255, 255, .08);
+  /* ③ 亮色版右缘改暗折射线（亮环境里厚度靠暗化读，不靠亮化） */
+  --glass-edge-dark: rgba(255, 255, 255, .08);
+  --glass-fringe: rgba(140, 190, 255, .13);    /* ④ 色散彩边（冷端） */
+  --glass-fringe-2: rgba(255, 165, 195, .20); /* ④ 色散彩边（暖端：实测 .13 时被蓝紫底色压过，提到 .20） */
+  --glass-sheen-a: .13;                   /* 跟随光斑强度（指针驱动，合成层） */
+  --glass-rim: inset 0 1px 0 var(--glass-rim-hi), inset -1px 0 0 var(--glass-rim-lo);
+  --glass-rim-x: inset 0 1px 0 var(--glass-rim-hi), inset 0 -1px 0 var(--glass-rim-lo);
+  /* 磨砂遮罩：--overlay(.55) 太实，模糊被自己的暗色吃光，看不出玻璃。
+     玻璃版另给一个更薄的暗底 + 强模糊，背景透过来但读不清 = 磨砂。 */
+  --overlay-glass: rgba(5, 6, 12, .34);
   --edge: inset 0 1px 0 rgba(255, 255, 255, .05);            /* 顶边微高光：光打在材质上 */
   --edge-btn: inset 0 1px 0 rgba(255, 255, 255, .08);
   --wash: rgba(255, 255, 255, .045);                          /* 行/项 hover 微抬升 */
@@ -55,6 +86,24 @@
   --shadow-hover: 0 12px 32px -8px rgba(0, 0, 0, .5), 0 4px 12px rgba(0, 0, 0, .3);
   --shadow-pop: 0 16px 48px rgba(0, 0, 0, .5), 0 4px 12px rgba(0, 0, 0, .38);   /* 浮层（菜单/弹窗/toast 专用） */
   --sheen: linear-gradient(90deg, transparent, rgba(130, 143, 255, .5), transparent);  /* hover 辉光发丝线 */
+
+  /* ── v2.17.30 卡片玻璃：卡片不再是一块「各自独立」的实心板 ──
+     用户反馈：供应商卡/模型池卡「还是单独的」，要毛玻璃的样子、隐隐约约能看到后面。
+     卡片背后本来就铺着氛围背景层（紫青辉光 + 大网格 + 噪点），
+     卡片改成半透明 + backdrop-filter 模糊 → 背后的色场透出来但读不清 = 毛玻璃。
+     两条克制：
+     ① 底色不能太透——卡片是文字载体，可读性优先（暗色 .58 / 亮色 .68）；
+     ② 模糊分两档：容器卡用 --card-glass-blur（18px），密集行卡（logs 页 100 张）
+        用 --card-glass-blur-dense（8px）——把背景网格柔化成弥散痕迹即可，半径越小光栅化越省。 */
+  --card-glass: rgba(31, 33, 43, .58);          /* = surface-1 半透明 */
+  --card-glass-hover: rgba(38, 40, 52, .66);    /* = surface-2 半透明 */
+  --card-glass-blur: 18px;
+  --card-glass-sat: 1.5;
+  /* 密集行卡（logs 页 100 张）用更小的模糊半径：只要把背景网格线柔化成弥散痕迹就够，
+     不必糊到容器卡的强度——半径越小光栅化越省。 */
+  --card-glass-blur-dense: 8px;
+  /* 侧栏外投影分主题：亮色用靭色微投影，不用纯黑——黑投影在白底上像一条脏边 */
+  --glass-sidebar-shadow: 0 0 28px -10px rgba(0, 0, 0, .5);
 
   /* 身份色 8 相位（Linear label 色系：tint 底 + 提亮 ink；hmg.js hmgHue 决定相位） */
   --hue0: #8f9aff; --hue1: #bb9bff; --hue2: #5aa7ff; --hue3: #4cc3e8;
@@ -96,14 +145,44 @@
   --ink-tertiary: #666b79; /* v2.17.16：#616674 在灰画布只有 4.35 →4.67。同暗色使用面约束（§16.4） */
   --overlay: rgba(22, 23, 27, .35); /* 派生 */
 
-  --ok-ink: #177c31;   --ok-tint: rgba(39, 166, 68, .10);
+  /* v2.17.28（§审计）：亮色主题原本不重定义 --accent-hover，白底上只有 2.87:1 ——
+     而 accent-hover 在亮色里被当作「文字色」用了 6 处（a:hover / .link:hover / .pc-hint /
+     .pc-slider-val / .nav-item.on svg / .pq-refresh:hover）。暗色底上它是 5.59:1 没问题，
+     亮色底上必须换深紫。改一个 token，6 处连带修好（白卡 6.19 / tint 底 5.59）。 */
+  --accent-hover: #4c58b8;
+  --accent-fill-hover: #4c58b8;   /* 主按钮 hover 填充：更深一档，白字 6.19:1 */
+
+  --ok-ink: #16762e;   --ok-tint: rgba(39, 166, 68, .10);
   --warn-ink: #8a5009; --warn-tint: rgba(242, 153, 74, .16);  /* v2.17.15 顺修并保持：#9a5b0a 在白卡 tint 上仅 4.39 →5.76 */
   --err-ink: #c53030;  --err-tint: rgba(235, 87, 87, .08);  --err-line: rgba(235, 87, 87, .42);
   --acc-ink: #4c58b8;  --acc-tint: rgba(94, 106, 210, .11);
   --focus-ring: rgba(94, 105, 209, .40);
 
-  --side-bg: rgba(255, 255, 255, .72);
-  --topbar-bg: rgba(255, 255, 255, .72);
+  --side-bg: rgba(255, 255, 255, .42);
+  --topbar-bg: rgba(255, 255, 255, .46);
+  /* v2.17.29 光学层（亮色版）：亮色玻璃的读法与暗色相反——
+     暗色环境里玻璃靠「边缘聚光亮线」成立；亮色环境里白压白，加多少高光都看不见
+     （实测上一版 spec-a .55 时上亮下暗差仅 −0.03，等于没做）。
+     真实玻璃在亮环境下的可见线索是**边缘暗化**：厚玻璃边缘光程长、吸光多，
+     所以亮色版的 rim 必须反过来做——上缘一道冷亮细线（天空反射），
+     右缘一道**暗折射带**（这才是「厚度」）。 */
+  --glass-spec-a: .40;
+  --glass-spec-b: .22;
+  --glass-refract-a: .13;
+  --glass-rim-hi: rgba(255, 255, 255, .95);
+  --glass-rim-lo: rgba(255, 255, 255, .55);
+  /* 亮色版右缘：暗折射线（厚玻璃边缘吸光，在亮环境里这是唯一的厚度线索）
+     v2.17.30 修正：原 rgba(22,23,27,.13) 在浅底上压着 1px 描边 + 28px 黑投影，
+     叠起来就是一条硬黑线（用户反馈「白天主题侧边栏有黑色阴影，不好看」）。
+     改为更淡、更偏冷的灰——厚度感交给背景里的 L2 折射暗带（实测 −21.97），
+     最外缘只留一丝，不喧宾夺主。 */
+  --glass-edge-dark: rgba(58, 62, 78, .07);
+  --glass-fringe: rgba(90, 150, 235, .16);
+  --glass-fringe-2: rgba(235, 120, 165, .12);
+  --glass-sheen-a: .42;                   /* 亮色底上光斑要更实才看得见（白压白最弱） */
+  --glass-rim: inset 0 1px 0 var(--glass-rim-hi), inset -1px 0 0 var(--glass-rim-lo);
+  --glass-rim-x: inset 0 1px 0 var(--glass-rim-hi), inset 0 -1px 0 var(--glass-rim-lo);
+  --overlay-glass: rgba(22, 23, 27, .18);  /* 亮色磨砂：底本来就亮，遮罩只需轻轻压一层 */
   --edge: inset 0 1px 0 rgba(255, 255, 255, .85);
   --edge-btn: inset 0 1px 0 rgba(255, 255, 255, .9);
   --wash: rgba(22, 23, 27, .045);
@@ -112,10 +191,24 @@
   --shadow-pop: 0 24px 64px rgba(22, 23, 27, .16), 0 4px 16px rgba(22, 23, 27, .08);
   --sheen: linear-gradient(90deg, transparent, rgba(94, 106, 210, .45), transparent);
 
+  /* v2.17.30 卡片玻璃（亮色）：白卡半透 → 背后的淡彩辉光与网格隐约透出。
+     亮色比暗色更实（.68 vs .58）：白底本身已经很亮，再透就压不住文字了
+     （实测 .62 时 .model-id 掉到 4.30:1 破 AA；提到 .68 后底色回升 4 级）。 */
+  --card-glass: rgba(255, 255, 255, .68);
+  --card-glass-hover: rgba(255, 255, 255, .78);
+  --card-glass-blur: 20px;
+  --card-glass-sat: 1.28;
+  --card-glass-blur-dense: 8px;
+  /* 亮色侧栏外投影：换靭色微投影，黑投影在白底上像一条脏边（用户反馈） */
+  --glass-sidebar-shadow: 0 0 26px -14px rgba(94, 106, 210, .18);
+
   /* 身份色 8 相位（暗色 ink 提亮一档；实体头像/池点/池 chip/卡片左色条共用，hmg.js hmgHue 决定相位）。
-     v2.17.15：hue1/hue6 随「一次性/5h限额」徽章语义色上脸同步调 AA（on 自 tint 底 4.9+/4.7+） */
-  --hue0: #4c58b8; --hue1: #653abd; --hue2: #1f6fd6; --hue3: #0e8fae;
-  --hue4: #128a70; --hue5: #2c8a47; --hue6: #7a500c; --hue7: #b8508a;
+     v2.17.15：hue1/hue6 随「一次性/5h限额」徽章语义色上脸同步调 AA（on 自 tint 底 4.9+/4.7+）。
+     v2.17.28（§审计）：hue3/hue4/hue5 在白卡上实测只有 3.78 / 4.29 / 4.34，全线不达 AA
+     （这三个是头像字母色，字号 12.5-13px，最该看清的辅助信息反而最难看清）。
+     各提一档到 4.65 / 5.07 / 4.95：同色相族保身份感，只压明度。 */
+  --hue0: #4c58b8; --hue1: #653abd; --hue2: #1e6cd0; --hue3: #0b7992;
+  --hue4: #0f7d66; --hue5: #257c3d; --hue6: #7a500c; --hue7: #ae4780;
   --hue0-t: rgba(125, 136, 230, .14); --hue1-t: rgba(139, 92, 246, .13); --hue2-t: rgba(76, 159, 254, .12); --hue3-t: rgba(43, 191, 212, .13);
   --hue4-t: rgba(47, 191, 157, .13);  --hue5-t: rgba(76, 175, 98, .14);  --hue6-t: rgba(232, 163, 61, .12);  --hue7-t: rgba(214, 90, 158, .12);
 }
@@ -152,15 +245,39 @@ input, select, textarea { font: inherit; color: var(--ink); }
 html.theming, html.theming * { transition: background-color .2s ease, color .2s ease, border-color .2s ease, fill .2s ease, box-shadow .2s ease !important; }
 
 /* ── 3. 壳：侧栏（半透明模糊材质，内容下滑过）+ 内容区 + 移动端 ── */
+/* v2.17.29 光学玻璃：把「毛玻璃」从一层半透明膜升级成有折射结构的实体。
+   参考实现 = designbookmark.com/motion 的 glass-lens（lens.css）。
+   那套玻璃的说服力不来自 alpha，而来自四层光学结构——
+     ① 镜面高光：窗光有来处，玻璃才有「面」（不是一块均匀的灰板）
+     ② 边缘折射暗带：厚玻璃边缘光程变长→吸光→变暗，这是「厚度」的唯一证据
+     ③ 边缘亮边 rim：边缘把光聚成一条细亮线
+     ④ 色散彩边：真实玻璃边缘的微弱分光（冷端在上一缘、暖端在右一缘）
+   v2.17.28 只做了「透 + 色场」，缺的正是这四层，所以看着像半透明塑料板。
+   绘制顺序即 background 的层序：彩边压顶 → 高光 → 次级反光 → 折射暗带 → 透射底色。 */
 #hmg-sidebar {
   position: fixed; left: 0; top: 0; bottom: 0; width: 220px; z-index: 60;
-  background: var(--side-bg);
-  -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3);
+  background:
+    /* ④ 色散彩边：上缘冷 / 右缘暖（真实玻璃边缘的分光方向） */
+    linear-gradient(to bottom, var(--glass-fringe) 0, transparent 2px),
+    linear-gradient(to left, var(--glass-fringe-2) 0, transparent 2px),
+    /* ① 镜面高光：窗光自左上斜入（次级高光在右下，玻璃才有第二个面） */
+    radial-gradient(135% 58% at 10% -8%, rgba(255, 255, 255, var(--glass-spec-a)), transparent 62%),
+    radial-gradient(48% 20% at 100% 100%, rgba(255, 255, 255, var(--glass-spec-b)), transparent 70%),
+    /* ② 边缘折射暗带：靠右缘（贴内容区那侧）玻璃最厚 → 最暗 */
+    linear-gradient(to right, transparent 86%, rgba(0, 0, 0, var(--glass-refract-a))),
+    /* 透射底色：底下的页面与色场透上来 */
+    var(--side-bg);
+  -webkit-backdrop-filter: blur(26px) saturate(var(--glass-sat)); backdrop-filter: blur(26px) saturate(var(--glass-sat));
   border-right: 1px solid var(--hairline);
-  box-shadow: inset -1px 0 0 rgba(255, 255, 255, .02);
+  /* ③ 边缘亮边 rim：亮线压在最外缘，玻璃厚度才立得住
+     v2.17.30：外投影改走 --glass-sidebar-shadow 令牌，亮色主题换成靭色微投影
+     （原硬编码 rgba(0,0,0,.5) 在白底上就是用户说的那条「黑色阴影」） */
+  box-shadow: var(--glass-rim), inset -1px 0 0 var(--glass-edge-dark), var(--glass-sidebar-shadow);
   display: flex; flex-direction: column; padding: 12px 10px;
   transition: transform .32s var(--ease-drawer), background-color var(--t2) ease;
 }
+/* 光斑层在内容之下：内容抬一层，光斑自己沉一层（z-index 各自独立，不互吃） */
+#hmg-sidebar > *:not(.hmg-sheen) { position: relative; z-index: 1; }
 .hmg-brand { display: flex; align-items: center; gap: 9px; padding: 6px 10px 14px; }
 /* 名称/版本上下堆叠：版本串含提交哈希（如 v2.17.10 · 32e6f2c）单行放不下，右对齐省略号曾恒截断；
    堆叠后任何侧栏宽度都完整可见，logo 垂直居中跨两行 */
@@ -174,7 +291,14 @@ html.theming, html.theming * { transition: background-color .2s ease, color .2s 
 }
 .hmg-brand .name { font-size: 15px; font-weight: 600; letter-spacing: -.2px; white-space: nowrap; }
 .hmg-brand .ver {
-  min-width: 0; font-size: 10.5px; color: var(--ink-tertiary);
+  /* v2.17.28：侧栏变成半透明材质后，tertiary 的底色不再是固定 canvas，而是随背后色场漂移
+     （实测暗色角落 [18,40,50] 上 tertiary 只有 4.44:1）。改用 ink-subtle：
+     §16.4 的使用面约束本来就要求「更抬表面一律改用 ink-subtle」。
+     v2.17.29：加了镜面高光层后左上角底色被进一步抬高（实测 [56.8,60.8,80.3]），
+     ink-subtle 在这个底上只有 4.34:1 —— 差 0.16 破 AA。
+     10.5px 是全站最小字号之一，最该看清反而最看不清。提到 ink-muted（#c6cadb），
+     同色系只提明度、不改色相，层级感不变。 */
+  min-width: 0; font-size: 10.5px; color: var(--ink-muted);
   font-family: ui-monospace, Consolas, monospace;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -219,7 +343,9 @@ html.theming, html.theming * { transition: background-color .2s ease, color .2s 
 .theme-btn svg { width: 16px; height: 16px; }
 .theme-btn:hover { background: var(--wash); color: var(--ink); }
 .theme-btn:active { transform: scale(.94); }
-.side-ic { display: inline-flex; color: var(--ink-tertiary); flex: none; }
+/* v2.17.29：side-ic 原本用 ink-tertiary，违反 §16.4「tertiary 只许在 canvas/surface-1 上用」——
+   它压在半透明玻璃上，底色随色场漂移，实测只有 3.54:1。改 ink-subtle（§16.4 的既定修法）。 */
+.side-ic { display: inline-flex; color: var(--ink-subtle); flex: none; }
 .side-ic svg { width: 13px; height: 13px; }
 .ic-btn { display: inline-flex; align-items: center; justify-content: center; color: var(--ink-subtle); }
 .ic-btn svg { width: 14px; height: 14px; }
@@ -243,16 +369,58 @@ html.theming, html.theming * { transition: background-color .2s ease, color .2s 
 #hmg-topbar {
   display: none; position: sticky; top: 0; z-index: 80; height: 52px;
   align-items: center; gap: 8px; padding: 0 10px;
-  background: var(--topbar-bg);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+  background:
+    /* v2.17.29 顶栏同款光学层：横向窗光 + 上缘冷彩边 + 下缘折射暗带 */
+    linear-gradient(to bottom, var(--glass-fringe) 0, transparent 2px),
+    radial-gradient(60% 150% at 18% -40%, rgba(255, 255, 255, var(--glass-spec-a)), transparent 66%),
+    radial-gradient(40% 90% at 92% 130%, rgba(255, 255, 255, var(--glass-spec-b)), transparent 70%),
+    linear-gradient(to bottom, transparent 78%, rgba(0, 0, 0, var(--glass-refract-a))),
+    var(--topbar-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(var(--glass-sat)); backdrop-filter: blur(20px) saturate(var(--glass-sat));
   border-bottom: 1px solid var(--hairline);
+  box-shadow: var(--glass-rim-x);
 }
 #hmg-topbar .pg { font-size: 16px; font-weight: 600; letter-spacing: -.2px; }
 #hmg-topbar .sp { flex: 1; }
+#hmg-topbar > *:not(.hmg-sheen) { position: relative; z-index: 1; }
+
+/* ── 3b. 光学玻璃：光斑层（指针驱动的镜面反射）────────────────────────
+   参考实现 = designbookmark.com/motion 的 ticket.css：卡片上一层
+   radial-gradient(240px circle at var(--gx) var(--gy), rgba(255,255,255,.22), transparent 60%),
+   配 mix-blend-mode:screen，指针移动时高光跟着走——玻璃因此「活」。
+   本实现用 CSS 变量 --gx/--gy 承载指针位置（hmg.js 只写变量、不碰样式表），
+   坐标用**像素**而非百分比：侧栏 220px 宽、顶栏全宽、遮罩全屏，
+   百分比会让同一组坐标在不同尺寸的玻璃面上错位。
+   无指针（触屏/无 hover）时不渲染该层：opacity 0 + pointer-events:none。 */
+.hmg-sheen {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0;
+  /* --gx/--gy 是屏幕像素坐标（hmg.js 写 :root），半径 240px 的镜面高光跟指针走 */
+  background: radial-gradient(240px circle at var(--gx, 50%) var(--gy, 50%),
+    rgba(255, 255, 255, var(--glass-sheen-a)), transparent 60%);
+  mix-blend-mode: screen;
+  transition: opacity 260ms ease;
+}
+.hmg-sheen.on { opacity: 1; }
+@media (hover: none), (pointer: coarse) { .hmg-sheen { display: none; } }
+@media (prefers-reduced-transparency: reduce) { .hmg-sheen { display: none; } }
 #hmg-drawermask {
   position: fixed; inset: 0; z-index: 55; background: var(--overlay);
   opacity: 0; visibility: hidden; pointer-events: none;
   transition: opacity var(--t2) ease, visibility 0s linear var(--t2);
+}
+/* 抽屉遮罩也走磨砂：抽屉滑出时背景被磨砂化，是移动端最明显的玻璃时刻。
+   visibility:hidden 时元素不渲染，backdrop-filter 不产生 GPU 开销（只在抽屉打开时付）。 */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  /* v2.17.29：抽屉遮罩同样走光学玻璃（窗光 + 下缘折射暗带），
+     不再是一块纯色纱——手机端抽屉滑出时最直观的玻璃时刻。 */
+  #hmg-drawermask {
+    background:
+      linear-gradient(to bottom, var(--glass-fringe) 0, transparent 2px),
+      radial-gradient(80% 50% at 18% -10%, rgba(255, 255, 255, var(--glass-spec-a)), transparent 64%),
+      linear-gradient(to bottom, transparent 82%, rgba(0, 0, 0, var(--glass-refract-a))),
+      var(--overlay-glass);
+    -webkit-backdrop-filter: blur(14px) saturate(1.35); backdrop-filter: blur(14px) saturate(1.35);
+  }
 }
 body.drawer-open #hmg-drawermask { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
 
@@ -273,7 +441,7 @@ body.drawer-open #hmg-drawermask { opacity: 1; visibility: visible; pointer-even
   box-shadow: var(--edge-btn), 0 1px 3px rgba(0, 0, 0, .25);
 }
 .btn-primary:hover {
-  background: var(--accent-hover); transform: translateY(-1px);
+  background: var(--accent-fill-hover); transform: translateY(-1px);
   box-shadow: 0 4px 16px rgba(94, 106, 210, .4), var(--edge-btn);
 }
 .btn-primary:active { background: var(--accent-focus); transform: scale(.97); box-shadow: var(--edge-btn), 0 1px 3px rgba(0, 0, 0, .25); }
@@ -349,12 +517,19 @@ textarea.inp { resize: vertical; min-height: 64px; }
   border-radius: var(--r-lg) var(--r-lg) 0 0; pointer-events: none;
   background: var(--sheen); opacity: 0; transition: opacity var(--t2) ease;
 }
+/* v2.17.30：卡片玻璃化——从「各自独立的实心板」改成半透明玻璃板。
+   背景氛围层（紫青辉光 + 大网格 + 噪点）就在卡片后面，
+   卡片半透明 + backdrop-filter 模糊 → 背后的色场隐隐约约透出来，但读不清 = 毛玻璃。
+   底色留够（暗色 .58 / 亮色 .62），卡片是文字载体，可读性优先。
+   降级：不支持 backdrop-filter 的浏览器只剩半透明底色（仍比实心板轻）。 */
 .card {
-  background: var(--surface-1); border: 1px solid var(--hairline); border-radius: var(--r-lg);
+  background: var(--card-glass); border: 1px solid var(--hairline); border-radius: var(--r-lg);
   padding: 16px;
   box-shadow: var(--edge), var(--shadow-card);
+  -webkit-backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));
+  backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));
 }
-.card.hoverable:hover { background: var(--surface-2); border-color: var(--hairline-strong); }
+.card.hoverable:hover { background: var(--card-glass-hover); border-color: var(--hairline-strong); }
 .card.pad-lg { padding: 24px; }
 .card.flush { padding: 0; overflow: hidden; }
 .card-titlebar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
@@ -369,7 +544,7 @@ textarea.inp { resize: vertical; min-height: 64px; }
 @media (hover: hover) and (pointer: fine) {
   .card.hoverable:hover, #pool-list > .card:hover, .key-card:hover,
   .stat-card:hover, .pc-card:hover {
-    background: var(--surface-2); border-color: var(--hairline-strong);
+    background: var(--card-glass-hover); border-color: var(--hairline-strong);
     transform: translateY(-2px); box-shadow: var(--edge), var(--shadow-hover);
   }
   .provider-card:hover, .log-card:hover { border-color: var(--hairline-strong); }
@@ -493,13 +668,33 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
   transition: opacity var(--t2) var(--ease-out);
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .mask { -webkit-backdrop-filter: blur(7px) saturate(1.15); backdrop-filter: blur(7px) saturate(1.15); }
+  /* v2.17.28 磨砂遮罩：这是桌面上最容易被看见的玻璃时刻（开弹窗整屏磨砂）。
+     原来 blur(7px) saturate(1.15) 配 .55 的实心暗底 —— 模糊算做了，被自己的遮罩吃光，视觉上就是一块黑纱。
+     现在换薄底 + 强模糊 + 饱和提升：背景透过来但读不清细节，这就是毛玻璃。
+     v2.17.29 再加光学层：整屏遮罩上给一束斜射窗光 + 四边折射暗带，
+     让「整块磨砂」读成「一整片有厚度的玻璃盖在页面上」。 */
+  .mask {
+    background:
+      linear-gradient(to bottom, var(--glass-fringe) 0, transparent 2px),
+      radial-gradient(90% 60% at 22% -12%, rgba(255, 255, 255, var(--glass-spec-a)), transparent 64%),
+      radial-gradient(70% 40% at 96% 108%, rgba(255, 255, 255, var(--glass-spec-b)), transparent 70%),
+      linear-gradient(to bottom, transparent 84%, rgba(0, 0, 0, var(--glass-refract-a))),
+      var(--overlay-glass);
+    -webkit-backdrop-filter: blur(16px) saturate(1.45); backdrop-filter: blur(16px) saturate(1.45);
+  }
 }
 .mask.on { opacity: 1; }
 .mask.off { opacity: 0; transition-duration: 140ms; }
+/* v2.17.29：弹窗遮罩也挂光斑层——整屏玻璃是桌面上最明显的一处，
+   高光随指针在整屏上滑动，这一下就把「一块磨砂纱」变成「一整片玻璃盖在页面上」。 */
+.mask > .hmg-sheen { z-index: 0; }
+.mask > .modal { z-index: 1; }
+/* 弹窗本体：v2.17.29 加边缘折射暗带 + 更亮的顶缘高光。
+   面板仍保持实心 surface-1（表单可读性优先，不做半透明），
+   但边缘要有玻璃厚度——否则遮罩是玻璃、面板是塑料，质感不连。 */
 .modal {
   background: var(--surface-1); border: 1px solid var(--hairline); border-radius: var(--r-xl);
-  box-shadow: var(--edge), var(--shadow-pop);
+  box-shadow: var(--glass-rim), inset 0 -20px 30px -24px rgba(0, 0, 0, var(--glass-refract-a)), var(--shadow-pop);
   width: min(640px, 100%); max-height: 88vh; display: flex; flex-direction: column;
   opacity: 0; transform: translateY(12px) scale(.965);
   transition: transform var(--t3) var(--ease-out), opacity var(--t3) var(--ease-out);
@@ -526,6 +721,12 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 
 .menu {
   position: absolute; z-index: 110; min-width: 160px; padding: 4px;
+  /* v2.17.28 这里试过真玻璃（半透明 + backdrop-filter），**实测后撤回**：
+     菜单挂在 body 下，底色由「菜单自身 ⊕ 背后内容」决定。强测把菜单正下方垫成纯白
+     （暗色主题最坏底色）后，删除项 err-ink #f0716f 的对比度从 4.71 掉到 **1.88**；
+     反解发现要让浅红在白底复合色上达 4.5，alpha 必须 ≥0.998——等于实心，没有玻璃可言。
+     macOS 菜单同理：接近不透明。侧栏/顶栏/弹窗遮罩/抽屉遮罩是真玻璃且实测达标，
+     **不是所有表面都该上玻璃**。 */
   background: var(--surface-3); border: 1px solid var(--hairline-strong); border-radius: var(--r-md);
   box-shadow: var(--edge), var(--shadow-pop);
   opacity: 0; transform: scale(.97) translateY(-3px);
@@ -586,7 +787,10 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
   transition: background-color var(--t1) ease, border-color var(--t1) ease;
 }
 .grp-head:hover { background: var(--surface-3); border-color: var(--hairline-strong); border-left-color: var(--accent-hover); }
-.grp-caret { color: var(--ink-tertiary); font-size: 11px; transition: transform var(--t2) var(--ease-out); }
+/* v2.17.28（§审计）：caret 落在 grp-head 的 surface-2 底上，--ink-tertiary 实测只有 4.25:1（需 4.5），
+   且 11px 是全站最小字号之一 —— 这正是 §16.4 自己定的「tertiary 只许在 canvas/surface-1 上用」
+   约束没落实干净的地方。改 ink-subtle（暗 5.90 / 亮 6.40）+ 提到 12px。 */
+.grp-caret { color: var(--ink-subtle); font-size: 12px; transition: transform var(--t2) var(--ease-out); }
 .grp-section.collapsed .grp-caret { transform: rotate(-90deg); }   /* v2.17.20：旧 display:none 规则已随高度动画移除 */
 .grp-name { font-weight: 600; color: var(--ink); }
 .grp-count { color: var(--ink-subtle); font-size: 12px; }
@@ -654,10 +858,21 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
   letter-spacing: 0; user-select: none; box-shadow: var(--edge);
 }
 .hmg-av-sm { width: 26px; height: 26px; border-radius: 7px; font-size: 13px; }  /* v2.17.15（§20 P1-3）：20→26 扫视锚点放大，字重 600 基类已有 */
-.hue-0 { background: var(--hue0-t); color: var(--hue0); } .hue-1 { background: var(--hue1-t); color: var(--hue1); }
-.hue-2 { background: var(--hue2-t); color: var(--hue2); } .hue-3 { background: var(--hue3-t); color: var(--hue3); }
-.hue-4 { background: var(--hue4-t); color: var(--hue4); } .hue-5 { background: var(--hue5-t); color: var(--hue5); }
-.hue-6 { background: var(--hue6-t); color: var(--hue6); } .hue-7 { background: var(--hue7-t); color: var(--hue7); }
+/* v2.17.30：身份色块垫一层**实心底**（--surface-1）。
+   卡片玻璃化后，tint 叠在玻璃卡上等于「半透明叠半透明」，底色随背景漂移，
+   头像字母的对比度跟着掉——实测亮色 hue2/3/4/5/7 在实心卡上是 4.51~4.65（达标），
+   玻璃卡上掉到 4.34~4.38（破 AA）。
+   垫一层实心底后，字母底色不再随卡片透明度漂移，对比度回到卡片半透明前的已验收值；
+   视觉上几乎无差别（亮色卡本身就是白底，暗色卡本身就是 #1f212b 级别）。
+   写法：tint 作为上层、surface-1 作为下层（background 的层序是「前者在上」）。 */
+.hue-0 { background: linear-gradient(var(--hue0-t), var(--hue0-t)), var(--surface-1); color: var(--hue0); }
+.hue-1 { background: linear-gradient(var(--hue1-t), var(--hue1-t)), var(--surface-1); color: var(--hue1); }
+.hue-2 { background: linear-gradient(var(--hue2-t), var(--hue2-t)), var(--surface-1); color: var(--hue2); }
+.hue-3 { background: linear-gradient(var(--hue3-t), var(--hue3-t)), var(--surface-1); color: var(--hue3); }
+.hue-4 { background: linear-gradient(var(--hue4-t), var(--hue4-t)), var(--surface-1); color: var(--hue4); }
+.hue-5 { background: linear-gradient(var(--hue5-t), var(--hue5-t)), var(--surface-1); color: var(--hue5); }
+.hue-6 { background: linear-gradient(var(--hue6-t), var(--hue6-t)), var(--surface-1); color: var(--hue6); }
+.hue-7 { background: linear-gradient(var(--hue7-t), var(--hue7-t)), var(--surface-1); color: var(--hue7); }
 /* 池名小圆点（日志行/授权池 chip 内联用） */
 .hmg-av-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; margin-right: 5px; vertical-align: 1px; }
 /* 单行截断（配合 title 属性保全量信息）：换行治理——标题行恒一行，行内基线不再被长名顶乱 */
@@ -727,6 +942,15 @@ html::before {
 body::before {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background:
+    /* v2.17.28 侧栏色场：玻璃要「透出点什么」才读得出是玻璃。
+       原来侧栏背后是一块近乎纯色的画布 + alpha .09~.15 的氛围渐变——模糊一个平坦的东西
+       等于什么都没发生，这就是「有 backdrop-filter 但看不出毛玻璃」的根因。
+       这里给侧栏正后方垫一片有颜色有明暗的场（渐变收在 x≈190px 内，不侵占内容区），
+       侧栏的 backdrop-filter 才有东西可折射。形状贴着侧栏走，不影响正文对比度。
+       两团而不是一团：单团渐变被 26px 模糊后是一块平色，边缘读不出厚度；
+       两团错位叠出明暗差，透过来才像一块有厚度的磨砂板。 */
+    radial-gradient(150px 230px at 4% 24%, rgb(var(--aura-c) / .26), transparent 70%),
+    radial-gradient(300px 120% at -2% 44%, rgb(var(--aura-b) / .34), transparent 72%),
     radial-gradient(130% 100% at 50% 28%, transparent 55%, rgba(4, 5, 9, .46) 100%),
     var(--noise-url),
     /* v2.17.14 斜向光轴：一道从左上打进舱内的柔光，给平底加方向性（宽透明停渐变防色带） */
@@ -739,7 +963,7 @@ body::before {
     linear-gradient(90deg, rgba(255, 255, 255, .05) 1px, transparent 1px),
     linear-gradient(rgba(255, 255, 255, .028) 1px, transparent 1px),
     linear-gradient(90deg, rgba(255, 255, 255, .028) 1px, transparent 1px);
-  background-size: auto, 180px 180px, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;
+  background-size: auto, auto, auto, 180px 180px, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;
 }
 body::after {
   content: ""; position: fixed; top: -240px; left: 4%; width: 780px; height: 560px; z-index: -1;
@@ -757,6 +981,10 @@ body::after {
 }
 :root[data-theme="light"] body::before {
   background:
+    /* v2.17.28 侧栏色场（亮色版）：浅画布上用粉彩色场 .30 + 一团更饱和的冷色 .16——
+       亮色画布本来就亮，色场给多了会把文字压到 4.5:1 以下，靠实像素复核卡着上限。 */
+    radial-gradient(150px 230px at 4% 24%, rgb(var(--aura-c) / .16), transparent 70%),
+    radial-gradient(300px 120% at -2% 44%, rgb(var(--aura-b) / .30), transparent 72%),
     var(--noise-url),
     /* 亮色斜光轴（更淡） */
     linear-gradient(115deg, transparent 42%, rgb(var(--aura-a) / .09) 50%, transparent 61%),
@@ -769,7 +997,7 @@ body::after {
     linear-gradient(90deg, rgba(94, 106, 210, .055) 1px, transparent 1px),
     linear-gradient(rgba(94, 106, 210, .028) 1px, transparent 1px),
     linear-gradient(90deg, rgba(94, 106, 210, .028) 1px, transparent 1px);
-  background-size: 180px 180px, auto, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;
+  background-size: auto, auto, 180px 180px, auto, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;
 }
 /* 亮色极光：display:none 改粉彩版（同位同动画，仅换色）——白底上的甜点感 */
 :root[data-theme="light"] body::after {
@@ -844,9 +1072,18 @@ body::after {
   .grp-body, .grp-inner, .grp-caret { transition-duration: .01ms !important; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  /* 减透明 = 材质变实心（apple：frostier/solid） */
+  /* 减透明 = 材质变实心（apple：frostier/solid）
+     v2.17.29：实心面上「光学层」全部失去意义（没有可折射的背景，也没有边缘），
+     一并关掉——否则会在实心画布上留下一道假的边缘暗带与彩边。 */
   #hmg-sidebar, #hmg-topbar { background: var(--canvas); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .mask { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .mask { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--overlay); }
+  #hmg-drawermask { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--overlay); }
+  /* v2.17.30：卡片同样降级为实心 surface-1（减透明 = 材质变实心） */
+  .card, .stat-card, .pc-card, .log-card {
+    background: var(--surface-1);
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .hmg-sheen { display: none; }
 }
 
 /* 小字号排版：轻微正字距助读（apple：大字负字距/小字微正字距，never one value for all sizes） */
@@ -874,8 +1111,19 @@ body::after {
   .page-head h1 { font-size: 18px; }
   .grid, .grid-tight { grid-template-columns: minmax(0, 1fr); }
   .frm-row, .frm-row3 { grid-template-columns: 1fr; }
-  .btn { min-height: 40px; }
-  .btn-sm, .btn-xs { min-height: 34px; }
+  /* v2.17.28（§审计）：工单 §6 定的「触控目标 ≥40px」在实现里没落地——实测手机上
+     btn-sm/btn-xs 只有 34px 高、图标钮宽 38px、theme-btn 32×32、pill-key 28px、
+     th-input 29px，全部低于 40px（这是手指唯一能点的东西，比视觉密度更要紧）。
+     本轮对齐到 40px：字号/横向内距仍分 sm/xs 档，视觉密度不塌，命中区达标。 */
+  .btn { min-height: 40px; min-width: 40px; }
+  .btn-sm, .btn-xs { min-height: 40px; }
+  .btn-sm { padding: 0 12px; }
+  .btn-xs { padding: 0 10px; }
+  .theme-btn { width: 40px; height: 40px; }
+  .pill-key { min-height: 40px; }
+  .inp { min-height: 40px; }
+  .th-input { min-height: 40px; }
+  .seg button, .seg.sm button { min-height: 40px; padding: 0 14px; }
   .mask { padding: 0; align-items: stretch; }
   .modal, .modal.wide {
     width: 100%; height: 100%; max-height: 100%; border-radius: 0; border: none;

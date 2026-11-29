@@ -80,10 +80,16 @@ check("本地比两边都新 → 不更新", gate({"gitee": "v2.17.0", "github":
 check("两边都落后 → 不更新", gate({"gitee": "v2.16.0", "github": "v2.16.0"})[0], False)
 
 # 版本号取「最高」而非「github 优先」——旧实现会在这里漏判
+# 期望的远程名不是写死的字符串：updater 已改为按 remote URL 识别平台角色，
+# 返回的是**本仓库真实存在的远程名**（不同部署里 origin 可能指 GitHub 也可能指 Gitee）。
+# 这里用角色解析的结果算期望值，断言的仍是「取最高版本号 / 同版本 github 优先」这条语义。
+_roles = u.get_remote_roles(refresh=True)
+_GITHUB_REMOTE = _roles.get("github", "github")
+_GITEE_REMOTE = _roles.get("gitee", "origin")
 check("pick_latest_version 取最高版本号(非 github 优先)",
-      u.pick_latest_version({"gitee": "v2.23.0", "github": "v2.22.14"}), ("origin", "v2.23.0"))
+      u.pick_latest_version({"gitee": "v2.23.0", "github": "v2.22.14"}), (_GITEE_REMOTE, "v2.23.0"))
 check("pick_latest_version 同版本号时 github 优先",
-      u.pick_latest_version({"gitee": "v2.22.14", "github": "v2.22.14"}), ("github", "v2.22.14"))
+      u.pick_latest_version({"gitee": "v2.22.14", "github": "v2.22.14"}), (_GITHUB_REMOTE, "v2.22.14"))
 
 # 哈希不参与判定
 _src = inspect.getsource(u.has_updates_available)
@@ -161,9 +167,10 @@ check("pull 全失败且 HEAD 未变 → 调用序列不含 stop/start",
       [])
 
 # pull 报错但代码确实变了（硬重置兜底）→ 仍按有更新处理，照常重启
+# 备用远程 = 另一平台的角色远程（按 URL 解析出的真实名字，非写死字符串）
 check("pull 报错但 HEAD 变化 → 仍重启",
       run_perform_update(HEAD, NEW, [(False, "merge conflict", "main"), (False, "f", "main")]),
-      (True, ["pull:github", "pull:origin", "stop", "start"]))
+      (True, ["pull:github", f"pull:{_GITEE_REMOTE}", "stop", "start"]))
 
 # ══ C. 间隔与闸门结构 ═══════════════════════════════════════════════════
 check("GIT_PULL_INTERVAL = 1800（30 分钟）", u.GIT_PULL_INTERVAL, 1800)

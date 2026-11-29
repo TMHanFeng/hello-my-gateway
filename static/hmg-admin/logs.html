@@ -11,7 +11,17 @@
 <link rel="stylesheet" href="/hmg-admin/assets/hmg.css?v=__GATEWAY_VERSION__">
 <style>
 /* ── 本页私有：decision 卡片与原因码 chip ── */
-.log-card { background: var(--surface-1); border: 1px solid var(--hairline); border-radius: 12px; padding: 12px 16px; margin-bottom: 10px; box-shadow: var(--edge), var(--shadow-card); }
+/* v2.17.30：日志卡也给毛玻璃，但用**更小的模糊半径**（8px vs 容器卡 18px）——
+   本页默认渲染 100 张卡、铺满约 10M px，半径越大光栅化越贵。
+   8px 足以把背景网格线柔化成弥散痕迹（实测三方案 A/B：主线程 TaskDuration
+   157→118ms、0 长任务，视觉明显优于无模糊）。
+   令牌在 hmg.css 单源，本页只引用。 */
+.log-card {
+  background: var(--card-glass); border: 1px solid var(--hairline); border-radius: 12px; padding: 12px 16px; margin-bottom: 10px;
+  box-shadow: var(--edge), var(--shadow-card);
+  -webkit-backdrop-filter: blur(var(--card-glass-blur-dense)) saturate(var(--card-glass-sat));
+  backdrop-filter: blur(var(--card-glass-blur-dense)) saturate(var(--card-glass-sat));
+}
 .log-card::before { content: none; }
 .log-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
 .log-time { color: var(--ink-subtle); font-variant-numeric: tabular-nums; }

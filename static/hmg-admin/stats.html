@@ -13,9 +13,12 @@
 /* ── 本页私有：统计卡片 / 分组视图 / 分组查看行 ── */
 .stat-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); }   /* 默认 stretch：同行卡片等高；min(…,100%) 防窄屏轨道被 nowrap 文本内在宽度顶爆（v2.17.18 手机版溢出真凶） */
 .stat-card {
-  background: var(--surface-1); border: 1px solid var(--hairline); border-radius: 12px; padding: 16px; position: relative;
+  /* v2.17.30：卡片玻璃化——令牌与 backdrop-filter 统一在 hmg.css 单源，本页只引用 */
+  background: var(--card-glass); border: 1px solid var(--hairline); border-radius: 12px; padding: 16px; position: relative;
   display: flex; flex-direction: column;            /* 纵排：进度条/元信息贴底，同行卡片底缘对齐 */
   box-shadow: var(--edge), var(--shadow-card);
+  -webkit-backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));
+  backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));
   animation: hmgIn .36s cubic-bezier(.23,1,.32,1) backwards;   /* 每卡仅创建时播一次（增量更新不重建），延迟由内联 style 提供 */
   /* hover 浮起三件套与辉光发丝线在 hmg.css 共享层（.stat-card 已列入） */
 }

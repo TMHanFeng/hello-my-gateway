@@ -48,7 +48,9 @@
   .m-tags > * { flex: none; }
 }
 /* v2.17.12：ID/名称单行截断（title 保全量）——此前 overflow-wrap:anywhere 让长名折行，把同行徽章挤到参差不齐；改为文字先收缩，徽章起始 y 恒一致 */
-.model-row .model-id { font-weight: 400; font-size: 12px; color: var(--ink-tertiary); flex: 0 1 auto; min-width: 48px; max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }  /* v2.17.15（§20 P2-3）：22 字符 mono 退到第三级，模型名当主角 */
+.model-row .model-id { font-weight: 400; font-size: 12px; color: var(--ink-subtle); flex: 0 1 auto; min-width: 48px; max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }  /* v2.17.15（§20 P2-3）：22 字符 mono 退到第三级，模型名当主角
+   v2.17.30：卡片玻璃化后卡片底不再是不透明 surface-1，tertiary 压在玻璃上实测仅 4.30:1（破 AA）；
+   且违反 §16.4「tertiary 只许在 canvas/surface-1 上用」。提到 ink-subtle（实测 5.19:1）。 */
 .model-row .model-name { color: var(--ink); font-size: 13px; font-weight: 500; flex: 0 1 auto; min-width: 36px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* v2.17.21：模型名升为行内主角——v2.17.15 P2-3 的原意是「22 字符 ID 退第三级、模型名当主角」，
      但实现把两者一起降级了（name 用 ink-subtle、id 用 ink-tertiary），实测主信息只有正文的三
@@ -210,7 +212,7 @@ async function loadModels() {
           <button class="btn btn-secondary btn-sm" onclick="showAddUnder('${jsq(p.id)}')">＋ 添加模型</button>
         </div>
       </div>
-      ${pmodels.map((m, i2) => modelRowHTML(m, i2, animRow)).join("") || '<div class="hint" style="padding:6px 2px">该供应商下暂无模型。</div>'}
+      ${pmodels.map((m, i2) => modelRowHTML(m, i2, animRow, p.protocol || "openai")).join("") || '<div class="hint" style="padding:6px 2px">该供应商下暂无模型。</div>'}
     </div>` });
   });
   let html = grpOn ? grpWrapHtml("providerGroups", provCards) : provCards.map(c => c.html).join("");
@@ -221,7 +223,7 @@ async function loadModels() {
       <div class="provider-head">
         <div><div class="card-title">独立模型（内联连接）</div><div class="card-sub">未挂载到任何供应商</div></div>
       </div>
-      ${standalone.map((m, i) => modelRowHTML(m, i, animRow)).join("")}
+      ${standalone.map((m, i) => modelRowHTML(m, i, animRow, null)).join("")}
     </div>`;
   }
   if (!providers.length && !standalone.length) {
@@ -295,7 +297,15 @@ function bindModelDrag() {
   }
 }
 
-function modelRowHTML(m, i, animate = true) {
+function modelRowHTML(m, i, animate = true, provProtocol = null) {
+  /* v2.17.28（§审计）：行级协议徽章是纯重复——供应商卡头已经显示 provBadge(p.protocol)，
+     而 routes.py:218 把同一个协议值回填进 m.provider 供行徽章用（代码保证二者相等）。
+     实测 model 页 13 行里 13 个「OpenAI Compatible」同款灰 pill，零信息量，
+     却占掉每行 4 个徽章里的 1 个（工单 §17.2 已有先例：「90% 的行都有的信息不配占用 tint 底」）。
+     规则：仅当行级协议 == 供应商协议（真冗余）时省略；独立模型（无供应商卡头）保留，
+     协议与供应商不一致的异常情况也保留 —— 不丢任何信息，只是去掉重复的那一份。 */
+  const mp = m.provider || "openai";
+  const provTag = (provProtocol !== null && mp === provProtocol) ? "" : provBadge(mp);
   return `
   <div class="model-row" draggable="true" data-model-id="${esc(m.id)}"${animate ? ` style="animation:hmgIn 300ms ease-out ${Math.min(i * 40, 400)}ms backwards"` : ""}>
     <span class="drag-handle" title="拖拽排序">⠿</span>
@@ -303,7 +313,7 @@ function modelRowHTML(m, i, animate = true) {
       <span class="model-id" title="${esc(m.id)}">${esc(m.id)}</span>
       <span class="model-name" title="${esc(m.name)}">${esc(m.name)}</span>
       <span class="m-tags">
-      ${provBadge(m.provider || "openai")}
+      ${provTag}
       ${freeBadge(m)}
       ${modBadge(m)}
       ${m.json_output && m.modality !== "embedding" && m.modality !== "rerank" ? '<span class="tag" title="支持 response_format JSON 格式输出">JSON</span>' : ""}

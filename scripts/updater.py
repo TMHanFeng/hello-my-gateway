@@ -95,10 +95,11 @@ def _refresh_version_cache():
     """拉取两远程最新版本与完整版本列表写入 _global_version_cache（各远程独立超时，单项失败不影响另一项）。
     同时算好 current/latest/has_update，/status 与 /remote-versions 读缓存即可，请求路径零网络查询。"""
     versions = get_remote_versions(gitee_timeout=15, github_timeout=20)
+    roles = get_remote_roles()
     if versions.get("gitee"):
         _global_version_cache["gitee"] = versions["gitee"]
         try:
-            gts = get_cached_tags_with_dates("origin")
+            gts = get_cached_tags_with_dates(roles.get("gitee") or "origin")
             _global_version_cache["gitee_tags"] = gts
             _global_version_cache["gitee_date"] = gts[0][1] if gts else None
         except Exception:
@@ -106,7 +107,7 @@ def _refresh_version_cache():
     if versions.get("github"):
         _global_version_cache["github"] = versions["github"]
         try:
-            hts = get_cached_tags_with_dates("github")
+            hts = get_cached_tags_with_dates(roles.get("github") or "github")
             _global_version_cache["github_tags"] = hts
             _global_version_cache["github_date"] = hts[0][1] if hts else None
         except Exception:
@@ -613,8 +614,76 @@ def check_api_healthy() -> bool:
 
 
 # ── Git 更新 ──────────────────────────────────────────────────────────
-def get_latest_commit(remote: str = "origin") -> str | None:
-    """获取远程最新 commit hash（按提交日期选择最新分支）"""
+# 远程名 ≠ 平台角色：不同部署里 "origin" 可能指向 GitHub 也可能指向 Gitee，
+# 而 updater 早期把 "origin"=Gitee、"github"=GitHub 写死了。名字猜错的后果是
+# 「No such remote 'github'」刷屏 + 某一侧更新永远查不到。
+# 这里按 remote URL 实际内容识别角色，远程叫什么名字都不影响判定。
+_REMOTE_ROLE_CACHE = {"roles": None, "fetched_at": 0}
+REMOTE_ROLE_TTL = 60  # 秒；远程配置很少变，但允许运行期改 git remote 后自愈
+
+
+def _detect_remote_roles() -> dict:
+    """探测本仓库各 git 远程对应的平台角色，返回 {"github": 远程名, "gitee": 远程名}。
+
+    按 URL 判定而不是按名字猜：
+      · URL 含 github.com → 角色 github
+      · URL 含 gitee.com  → 角色 gitee
+      · 认不出平台的其他远程 → 不进角色表（避免把无关远程当更新源）
+    同名远程取第一个匹配；一个远程只归一个角色（先判 github 再判 gitee）。
+    """
+    try:
+        result = subprocess.run(
+            ["git", "remote", "-v"], capture_output=True, text=True, timeout=10,
+            cwd=str(REPO_DIR),
+        )
+        if result.returncode != 0:
+            return {}
+    except Exception:
+        return {}
+
+    roles, seen = {}, set()
+    for line in result.stdout.splitlines():
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        name, url = parts[0], parts[1]
+        if name in seen:      # -v 每个远程打印 fetch/push 两行，只取第一次
+            continue
+        seen.add(name)
+        low = url.lower()
+        if "github.com" in low and "github" not in roles:
+            roles["github"] = name
+        elif "gitee.com" in low and "gitee" not in roles:
+            roles["gitee"] = name
+    return roles
+
+
+def get_remote_roles(refresh: bool = False) -> dict:
+    """取平台角色→远程名映射（带 TTL 缓存）。取不到时退回历史默认值。"""
+    now = time.time()
+    if not refresh and _REMOTE_ROLE_CACHE["roles"] is not None:
+        if now - float(_REMOTE_ROLE_CACHE["fetched_at"] or 0) < REMOTE_ROLE_TTL:
+            return _REMOTE_ROLE_CACHE["roles"]
+    roles = _detect_remote_roles()
+    if not roles:
+        # 探测失败（git 异常/无远程）：沿用旧默认，避免把「探测不到」变成「无更新源」
+        roles = dict(_REMOTE_ROLE_CACHE["roles"] or {"github": "github", "gitee": "origin"})
+    _REMOTE_ROLE_CACHE["roles"] = roles
+    _REMOTE_ROLE_CACHE["fetched_at"] = now
+    return roles
+
+
+def remote_of(role: str) -> str | None:
+    """取某平台角色（"github"/"gitee"）对应的 git 远程名；该角色无对应远程返回 None。"""
+    return get_remote_roles().get(role)
+
+
+def get_latest_commit(remote: str = "") -> str | None:
+    """获取远程最新 commit hash（按提交日期选择最新分支）
+    不传 remote 时按角色解析选权威源（不再默认 "origin"）。"""
+    if not remote:
+        roles = get_remote_roles()
+        remote = roles.get("github") or roles.get("gitee") or "origin"
     try:
         # 先检查 main 分支
         result = subprocess.run(
@@ -771,21 +840,32 @@ def get_remote_latest_tag(remote: str, timeout: int = 30) -> str | None:
 
 
 def get_remote_versions(github_timeout: int = 20, gitee_timeout: int = 15, result: dict | None = None) -> dict:
-    """获取 gitee(origin) / github 两个远程的最新版本 tag。
+    """获取 gitee / github 两个平台角色的最新版本 tag。
     并行查询（总耗时≈最慢一路而非串行累加），超时收紧（GitHub 120→20s，Gitee 30→15s）。
     result: 传入外部共享字典时，各远程完成后立即写入（外部可在总超时前读到部分结果）。
-    修复 /check 外层 15s 截断早于内部 ~22s 完成、导致版本永远 unknown 的竞态。"""
+    修复 /check 外层 15s 截断早于内部 ~22s 完成、导致版本永远 unknown 的竞态。
+    远程名按 URL 实际平台解析（见 remote_of），不再假设 "origin"=Gitee。"""
     import threading
     if result is None:
         result = {"gitee": None, "github": None}
     result.setdefault("gitee", None)
     result.setdefault("github", None)
 
+    roles = get_remote_roles(refresh=True)
+
     def _g():
-        result["gitee"] = get_remote_latest_tag("origin", timeout=gitee_timeout)
+        remote = roles.get("gitee")
+        if not remote:
+            log.info("ℹ️ 未找到 Gitee 远程，跳过 Gitee 版本查询")
+            return
+        result["gitee"] = get_remote_latest_tag(remote, timeout=gitee_timeout)
 
     def _h():
-        result["github"] = get_remote_latest_tag("github", timeout=github_timeout)
+        remote = roles.get("github")
+        if not remote:
+            log.info("ℹ️ 未找到 GitHub 远程，跳过 GitHub 版本查询")
+            return
+        result["github"] = get_remote_latest_tag(remote, timeout=github_timeout)
 
     t1 = threading.Thread(target=_g, daemon=True); t1.start()
     t2 = threading.Thread(target=_h, daemon=True); t2.start()
@@ -798,13 +878,20 @@ def pick_latest_version(versions: dict) -> tuple[str, str]:
     """选出有效最新版本（**按版本号取最高**，同版本号时 github 优先），返回 (远程名, 版本号)。
 
     旧实现是「只要 github 有 tag 就直接用 github 的」，哪怕 gitee 上版本号更高也会被跳过——
-    那样会出现「判定用的版本」和「实际能拉到的版本」不是同一个，漏更新。"""
+    那样会出现「判定用的版本」和「实际能拉到的版本」不是同一个，漏更新。
+
+    返回的远程名是**真实 git 远程名**（按角色解析，不是写死的 "github"/"origin"）——
+    下游拿它去 fetch/checkout，名字不对会直接失败。"""
     best = None  # (排序键, 版本号, 远程名)
-    for remote, key in (("github", "github"), ("origin", "gitee")):
-        tag = versions.get(key)
+    roles = get_remote_roles()
+    for role in ("github", "gitee"):
+        tag = versions.get(role)
         if not tag:
             continue
-        cand = ((parse_version(tag) or (0,), tag, remote == "github"), tag, remote)
+        remote = roles.get(role)
+        if not remote:
+            continue
+        cand = ((parse_version(tag) or (0,), tag, role == "github"), tag, remote)
         if best is None or cand[0] > best[0]:
             best = cand
     return (best[2], best[1]) if best else ("", "")
@@ -826,8 +913,13 @@ def get_remote_branch_commit(remote: str) -> str | None:
     return get_latest_commit(remote)
 
 
-def get_default_branch(remote: str = "origin") -> str:
-    """获取远程仓库的默认分支名（main 或 master）"""
+def get_default_branch(remote: str = "") -> str:
+    """获取远程仓库的默认分支名（main 或 master）
+
+    不传 remote 时按角色解析选权威源（不再默认 "origin"——它的指向随部署而变）。"""
+    if not remote:
+        roles = get_remote_roles()
+        remote = roles.get("github") or roles.get("gitee") or "origin"
     try:
         result = subprocess.run(
             ["git", "remote", "show", remote],
@@ -853,9 +945,13 @@ def get_default_branch(remote: str = "origin") -> str:
     return "main"  # 默认 fallback
 
 
-def git_pull(remote: str = "origin", branch: str = "") -> tuple[bool, str, str]:
+def git_pull(remote: str = "", branch: str = "") -> tuple[bool, str, str]:
     """执行 git pull，返回 (成功, 输出信息, 实际使用的分支)。
-    pull 失败（本地历史分叉/冲突残留）时，按授权策略硬重置到云端分支最新。"""
+    pull 失败（本地历史分叉/冲突残留）时，按授权策略硬重置到云端分支最新。
+    不传 remote 时按角色解析选权威源（不再默认 "origin"——它的指向随部署而变）。"""
+    if not remote:
+        roles = get_remote_roles()
+        remote = roles.get("github") or roles.get("gitee") or "origin"
     if not branch:
         branch = get_default_branch(remote)
     if not ensure_git_ready():
@@ -946,10 +1042,11 @@ def pick_latest_remote() -> tuple[str, str]:
         return source, get_remote_branch_commit(source) or ""
 
     # 两边都拿不到版本 tag，回退 commit 时间戳比较
-    refs = {
-        "github": "github/main",
-        "origin": "origin/main",
-    }
+    roles = get_remote_roles()
+    refs = {}
+    for role, remote in roles.items():
+        if remote:
+            refs[remote] = f"{remote}/main"
 
     # 获取每个远程的最新 commit 和时间戳
     candidates = []
@@ -990,10 +1087,11 @@ def pick_latest_remote() -> tuple[str, str]:
 
     # 时间差在 1 小时内，优先选择 github
     if abs(best[2] - second[2]) < 3600:
-        # 从中选 github
-        for c in candidates:
-            if c[0] == "github":
-                return c[0], c[1]
+        github_remote = roles.get("github")
+        if github_remote:
+            for c in candidates:
+                if c[0] == github_remote:
+                    return c[0], c[1]
 
     # 时间差超过 1 小时，选最新的
     return best[0], best[1]
@@ -1074,8 +1172,14 @@ def get_cached_tags_with_dates(remote: str) -> list:
 
 
 def find_tag_remote(tag: str) -> str | None:
-    """在 gitee/github 远程中查找包含该 tag 的远程名，找不到返回 None"""
-    for remote in ("github", "origin"):
+    """在 gitee/github 远程中查找包含该 tag 的远程名，找不到返回 None
+
+    按角色解析出的真实远程名逐一查；某个远程查不到就继续试下一个，
+    不再假定远程一定叫 "github"/"origin"。"""
+    candidates = list(dict.fromkeys(
+        [r for r in get_remote_roles().values() if r]
+    ))
+    for remote in candidates:
         try:
             result = subprocess.run(
                 ["git", "ls-remote", "--tags", remote, f"refs/tags/{tag}"],
@@ -1105,18 +1209,23 @@ def fetch_tag(remote: str, tag: str) -> tuple[bool, str]:
 
 
 def resolve_update_source(source: str | None = None) -> tuple[str, str]:
-    """根据更新源设置解析要使用的远程，返回 (远程名, commit hash)"""
+    """根据更新源设置解析要使用的远程，返回 (远程名, commit hash)
+
+    返回的是真实 git 远程名（按 URL 识别平台角色得出），不是写死的 "github"/"origin"。"""
     source = source or selected_source
+    roles = get_remote_roles()
     if source == "github":
-        return "github", get_remote_branch_commit("github") or ""
+        remote = roles.get("github")
+        return (remote, get_remote_branch_commit(remote) or "") if remote else ("", "")
     if source == "gitee":
-        return "origin", get_remote_branch_commit("origin") or ""
+        remote = roles.get("gitee")
+        return (remote, get_remote_branch_commit(remote) or "") if remote else ("", "")
     if source == "gitee_first":
         versions = get_remote_versions()
-        if versions.get("gitee"):
-            return "origin", get_remote_branch_commit("origin") or ""
-        if versions.get("github"):
-            return "github", get_remote_branch_commit("github") or ""
+        # 按版本号取更高的那个源，而非盲目优先 gitee（与 pick_latest_version 同口径）
+        remote, _ver = pick_latest_version(versions)
+        if remote:
+            return remote, get_remote_branch_commit(remote) or ""
         return "", ""
     return pick_latest_remote()
 
@@ -1147,10 +1256,26 @@ def git_index_unmerged() -> bool:
     return (REPO_DIR / ".git" / "MERGE_HEAD").exists()
 
 
-def git_force_sync_to_remote(remote: str = "origin", branch: str = "") -> tuple[bool, str]:
+def git_force_sync_to_remote(remote: str = "", branch: str = "") -> tuple[bool, str]:
     """放弃本地提交/修改，硬重置到云端分支最新（已授权策略）。
-    只动被 git 跟踪的文件；config.json / gateway.db / logs 等未跟踪运行时文件不受影响。"""
+    只动被 git 跟踪的文件；config.json / gateway.db / logs 等未跟踪运行时文件不受影响。
+
+    不传 remote 时按角色解析选权威源（优先当前更新源所在的远程）——这是**丢本地提交**
+    的操作，必须拉到对的仓库，否则会把本地改动重置到另一个平台的旧代码上。"""
     global update_progress
+    if not remote:
+        roles = get_remote_roles()
+        # 跟随当前更新源；auto/gitee_first 时先看 gitee（国内通常更稳）
+        if selected_source == "github":
+            remote = roles.get("github") or ""
+        elif selected_source == "gitee":
+            remote = roles.get("gitee") or ""
+        elif selected_source == "gitee_first":
+            remote = roles.get("gitee") or roles.get("github") or ""
+        else:
+            remote = roles.get("github") or roles.get("gitee") or ""
+        if not remote:
+            return False, "未找到可用的远程（按 URL 解析 github/gitee 均失败）"
     if not branch:
         branch = get_default_branch(remote)
     update_progress = f"硬重置到 {remote}/{branch}（放弃本地改动）..."
@@ -1444,8 +1569,8 @@ def perform_update(force: bool = False) -> bool:
         remote, commit = resolve_update_source()
         if not remote:
             if force:
-                remote = "origin"
-                log.warning("⚠️ 无法自动选择远程，手动更新回退到 origin(gitee)")
+                remote = remote_of("gitee") or remote_of("github") or "origin"
+                log.warning(f"⚠️ 无法自动选择远程，手动更新回退到 {remote}")
             else:
                 log.error("❌ 无法获取远程代码")
                 return False
@@ -1463,10 +1588,12 @@ def perform_update(force: bool = False) -> bool:
         success, output, branch = git_pull(remote)
         if not success:
             log.error(f"❌ Git pull 失败: {output}")
-            # 尝试备用远程
-            alt_remote = "github" if remote == "origin" else "origin"
-            log.info(f"尝试备用远程 {alt_remote}...")
-            success, output, branch = git_pull(alt_remote)
+            # 尝试备用远程：取另一平台的角色远程（不是写死的名字）
+            alt_remote = next(
+                (r for r in get_remote_roles().values() if r and r != remote), "")
+            if alt_remote:
+                log.info(f"尝试备用远程 {alt_remote}...")
+                success, output, branch = git_pull(alt_remote)
 
         commit_after = get_current_commit()
         changed = bool(commit_after) and commit_after != commit_before
@@ -1739,8 +1866,8 @@ def handle_api_request(conn):
                 has_update, current, latest = h, c, l
             except Exception:
                 pass
-            gitee_tags = get_cached_tags_with_dates("origin")
-            github_tags = get_cached_tags_with_dates("github")
+            gitee_tags = get_cached_tags_with_dates(get_remote_roles().get("gitee") or "origin")
+            github_tags = get_cached_tags_with_dates(get_remote_roles().get("github") or "github")
             response_body = json.dumps({
                 "has_update": has_update,
                 "current": current,
@@ -1838,8 +1965,9 @@ def handle_api_request(conn):
             current_ver = gw["version"] if gw["reachable"] and gw["version"] else get_current_version()
             result = {"github": [], "gitee": [], "current": current_ver}
             def _versions():
-                result["github"] = get_remote_tags_with_dates("github")
-                result["gitee"] = get_remote_tags_with_dates("origin")
+                roles = get_remote_roles()
+                result["github"] = get_remote_tags_with_dates(roles.get("github") or "github")
+                result["gitee"] = get_remote_tags_with_dates(roles.get("gitee") or "origin")
             t = _t.Thread(target=_versions, daemon=True)
             t.start()
             t.join(timeout=40)

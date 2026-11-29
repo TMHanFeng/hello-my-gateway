@@ -1451,8 +1451,12 @@ class ModelPool:
                                                   actual_tokens=0)
                         except Exception:
                             logger.warning(f"[决策日志写入失败] model={entry.id}", exc_info=True)
-                elif stream_failed:
+                elif stream_failed and captured == 0:
                     # 问题24：流式中断/429/超时——此前完全不可见，补一条 failed 记录
+                    # 守卫 captured == 0：usage 已到达时（captured > 0），明细已随入账同事务落库
+                    # （status='ok'，含真实 token）；此时再补一条 failed 会让同一次调用落两行，
+                    # 事后按 call_metrics 统计请求量/失败率时重复计数，且 failed 行 token 为 NULL
+                    # 会稀释 EMA 校准样本池。只有"全程没拿到 usage"的中断才需要补这条。
                     try:
                         await db.add_call_metric(
                             entry.id, None, None, None, None, 0,

@@ -32,6 +32,15 @@ const HMG_ICONS = {
   lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
   unlock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.9-.9"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  /* v2.17.28（§审计）：插件卡图标位仍是 manifest 里的 emoji（🔀🪴🧲🧩）——
+     §13/§17.2 声称「emoji 全量换线性 SVG」时漏了插件卡这一处。emoji 跨平台字形不一致 =
+     排版不确定性，且与侧栏/按钮的线性 SVG 语言割裂。
+     这里补 4 个线性字形做映射（插件 manifest 本身不动，老面板 index/hfadmin 显示不变）。 */
+  pSwitch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4"/><path d="M3 8h13a4 4 0 0 1 0 8H8"/><path d="m17 20 4-4-4-4"/></svg>',
+  pCompress: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v5"/><path d="m9.5 5.5 2.5-2.5 2.5 2.5"/><path d="M12 21v-5"/><path d="m9.5 18.5 2.5 2.5 2.5-2.5"/><path d="M4 12h16"/></svg>',
+  pMagnet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v8a6 6 0 0 0 12 0V3"/><path d="M6 8h4"/><path d="M14 8h4"/></svg>',
+  pBlocks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><path d="M17.2 13.5v7.5"/><path d="M13.5 17.2h7.5"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>',
 };
 /* 主题图标：暗色显太阳（点击切亮），亮色显月亮（点击切暗）——统一线性 SVG，不用 emoji（廉价感来源） */
 function hmgThemeIcon(t) { return (t === "light") ? HMG_ICONS.moon : HMG_ICONS.sun; }
@@ -224,7 +233,7 @@ function _hmgToastExpire(t, ms) {
 
 /* ── 弹窗（桌面居中 / 移动端全屏 sheet，见 hmg.css §8；transition 生命周期：mask.on 入场 / mask.off 出场） ── */
 function hmgOpenModal(opts) {
-  const mask = hmgEl(`<div class="mask"><div class="modal${opts.wide ? " wide" : ""}" role="dialog" aria-modal="true">
+  const mask = hmgEl(`<div class="mask"><div class="hmg-sheen" aria-hidden="true"></div><div class="modal${opts.wide ? " wide" : ""}" role="dialog" aria-modal="true">
     <div class="modal-head"><div class="t"></div><button class="modal-x" aria-label="关闭">✕</button></div>
     <div class="modal-body"></div>
     <div class="modal-foot"><div class="hint grow" style="margin:0"></div><div class="right" style="display:flex;gap:8px"></div></div>
@@ -257,6 +266,7 @@ function hmgOpenModal(opts) {
   document.body.appendChild(mask);
   void mask.offsetWidth;           // 初始态先入布局，再加 .on 触发缩放+淡入过渡
   mask.classList.add("on");
+  if (window.hmgRefreshSheens) window.hmgRefreshSheens();   // v2.17.29：登记动态插入的遮罩光斑
   return { mask, body, close };
 }
 /** Promise 版确认框。 */
@@ -376,6 +386,7 @@ function hmgRenderShell() {
   const sb = document.getElementById("hmg-sidebar");
   if (sb) {
     sb.innerHTML = `
+      <div class="hmg-sheen" aria-hidden="true"></div>
       <div class="hmg-brand"><div class="logo">H</div><div class="brand-txt"><span class="name">HMG 网关</span><span class="ver">${hmgEsc(HMG_VERSION)}</span></div></div>
       <nav class="hmg-nav">${HMG_NAV.map(n => `
         <a class="nav-item${n.id === page ? " on" : ""}" href="${n.href}"${n.id === page ? ' aria-current="page"' : ""}>${HMG_ICONS[n.icon]}<span class="lb">${hmgEsc(n.label)}</span></a>`).join("")}
@@ -385,7 +396,7 @@ function hmgRenderShell() {
           <button class="pill-key" onclick="hmgChangeKey()"><span class="pk-t">管理密码</span></button>
         </div>
         <div class="hmg-side-row"><button class="theme-btn" onclick="hmgToggleTheme()">${hmgThemeIcon(hmgTheme())}</button>
-          <span style="font-size:12px;color:var(--ink-tertiary);letter-spacing:.01em">主题</span></div>
+          <span style="font-size:12px;color:var(--ink-subtle);letter-spacing:.01em">主题</span></div>
       </div>`;
     const tb = sb.querySelector(".theme-btn");
     tb.innerHTML = hmgThemeIcon(hmgTheme());
@@ -396,6 +407,7 @@ function hmgRenderShell() {
   if (bar) {
     const cur = HMG_NAV.find(n => n.id === page);
     bar.innerHTML = `
+      <div class="hmg-sheen" aria-hidden="true"></div>
       <button class="btn btn-ghost" id="hmg-burger" aria-label="菜单" title="菜单">${HMG_ICONS.menu}</button>
       <span class="pg">${hmgEsc(cur ? cur.label : "HMG 网关")}</span>
       <span class="sp"></span>
@@ -405,7 +417,58 @@ function hmgRenderShell() {
   }
   const mk = document.getElementById("hmg-drawermask");
   if (mk) mk.onclick = () => document.body.classList.remove("drawer-open");
+  /* v2.17.29：壳注入完才登记光斑层。
+     时序坑：hmg.js 在 </body> 前同步执行，此时侧栏/顶栏还是空的，
+     指针 IIFE 里的 refreshSheens() 缓存到空数组 → 光斑层永远拿不到 .on。
+     必须在壳注入之后再刷一次，否则侧栏/顶栏的跟随高光完全不出现。 */
+  if (window.hmgRefreshSheens) window.hmgRefreshSheens();
 }
+
+/* ── v2.17.29 玻璃高光跟随指针 ───────────────────────────────────
+   参考实现：designbookmark.com/motion 的 ticket.css —— 卡片上一层
+   radial-gradient(240px circle at var(--gx) var(--gy), rgba(255,255,255,.22), transparent 60%)
+   配 mix-blend-mode:screen；指针移动时镜面高光跟着走，玻璃因此「活」起来。
+   实现要点（与参考实现同构，但按本项目的性能纪律收紧）：
+   ① JS 只写两个 CSS 变量 --gx/--gy（像素坐标），不碰样式表、不重建渐变；
+      用像素而非百分比——侧栏 220px 宽、顶栏全宽、遮罩全屏，
+      百分比会让同一组坐标在不同尺寸的玻璃面上错位；
+   ② rAF 节流：pointermove 事件再密，每帧最多写一次变量，避免逐事件重排；
+   ③ 变量写在 :root 上，各玻璃面共享同一组屏幕坐标；
+   ④ 无指针设备（触屏/无 hover）不挂监听；prefers-reduced-motion 下不跟随。
+   ⑤ 光斑层是纯 CSS（.hmg-sheen），JS 每帧只写两个变量 + 切一个 class，
+      不做逐帧样式计算；无指针设备不渲染该层（CSS display:none）。 */
+(function () {
+  const fine = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!fine || reduce) return;                       // 触屏/减动效：不跟随
+
+  let raf = 0, px = 0, py = 0, active = false;
+  const root = document.documentElement;
+  let sheens = [];                                   // 缓存节点，避免每帧 querySelectorAll
+
+  function refreshSheens() {
+    sheens = Array.prototype.slice.call(document.querySelectorAll(".hmg-sheen"));
+  }
+  function apply() {
+    raf = 0;
+    root.style.setProperty("--gx", px.toFixed(1) + "px");
+    root.style.setProperty("--gy", py.toFixed(1) + "px");
+    // 弹窗关闭后其光斑节点已被移除，清掉失效引用（isConnected 过滤）
+    for (const el of sheens) if (el.isConnected) el.classList.toggle("on", active);
+  }
+  function onMove(e) {
+    px = e.clientX; py = e.clientY;
+    active = true;
+    if (!raf) raf = requestAnimationFrame(apply);
+  }
+  function onLeave() { active = false; if (!raf) raf = requestAnimationFrame(apply); }
+
+  window.addEventListener("pointermove", onMove, { passive: true });
+  document.addEventListener("pointerleave", onLeave, { passive: true });
+  window.addEventListener("blur", onLeave);
+  window.hmgRefreshSheens = refreshSheens;          // 弹窗遮罩等动态插入的玻璃面登记
+  refreshSheens();
+})();
 
 /* v2.17.12：静态 HTML 宿主的图标注入——<button data-icon="refresh">文案</button> 首插线性 SVG（保持 HMG_ICONS 单源）；
    动态渲染的内容直接用 ${HMG_ICONS.x} 插值，不走此通道。 */

@@ -194,9 +194,16 @@ async def init_db():
                 completion_tokens INTEGER,
                 total_tokens INTEGER,
                 max_tokens INTEGER,
-                latency_ms REAL
+                latency_ms REAL,
+                status TEXT DEFAULT 'ok'
             )
         """)
+        # 老库迁移：call_metrics 补充 status 列（v2.17.28，失败请求也落盘 status=429/failed）
+        # 缺这步，存量库上 add_call_metric 带 status 参数会抛 "no column named status"，
+        # 每次调用记录都写不进去（明细静默全丢，只剩总额与 decision_log）。
+        cmcols = [r[1] for r in await (await db.execute("PRAGMA table_info(call_metrics)")).fetchall()]
+        if "status" not in cmcols:
+            await db.execute("ALTER TABLE call_metrics ADD COLUMN status TEXT DEFAULT 'ok'")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_call_metrics_model ON call_metrics(model_name, id)")
         # v2.13.0 Headroom 选配插件统计：dry_run 与 live 都记录（灰度决策数据源）。
         # 有界性：测试期数据量极小；正式启用后照 decision_log 模式接 scheduler 低频裁剪

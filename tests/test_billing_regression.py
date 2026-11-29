@@ -2556,7 +2556,7 @@ def main():
               and all(s in _pages40["model"].text for s in (
                   'if (m.token_type === "one_time") return \'<span class="badge badge-one" title="一次性额度：用完即止">一次性</span>\';',
                   '<span class="badge" title="付费模型">付费</span>', 'badge badge-warn">${s.status === "rate_limited"',
-                  ".card-sub.sub-clip", ".model-row .model-id { font-weight: 400; font-size: 12px; color: var(--ink-tertiary); flex: 0 1 auto; min-width: 48px; max-width: 340px; white-space: nowrap;",
+                  ".card-sub.sub-clip", ".model-row .model-id { font-weight: 400; font-size: 12px; color: var(--ink-subtle); flex: 0 1 auto; min-width: 48px; max-width: 340px; white-space: nowrap;",
                   "${HMG_ICONS.bolt} 测速", "${HMG_ICONS.cog}</button>", 'btn btn-secondary btn-sm" onclick="showAddUnder'))
               and all(s in _pages40["pools"].text for s in (
                   ".pool-head-ctls { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }",
@@ -2604,7 +2604,7 @@ def main():
                   "--canvas: #eef0f4;", "--surface-1: #ffffff;", "--surface-2: #f2f4f8;",
                   "--surface-3: #eaedf3;", "--surface-4: #e1e5ec;",
                   "--warn-ink: #8a5009;", "--hue1: #bb9bff;", "--hue1: #653abd;", "--hue6: #7a500c;",
-                  "--hue6-t: rgba(232, 163, 61, .12);", "--side-bg: rgba(19, 20, 24, .72);",
+                  "--hue6-t: rgba(232, 163, 61, .12);", "--side-bg: rgba(19, 20, 24, .38);",
                   ".badge-one { background: var(--hue1-t); color: var(--hue1); }",
                   ".badge-idle { background: var(--hue6-t); color: var(--hue6); }",
                   ".badge-line { background: transparent; color: var(--acc-ink); border: 1px solid rgba(94, 106, 210, .45); }",
@@ -2668,12 +2668,17 @@ def main():
                   "linear-gradient(rgba(94, 106, 210, .028) 1px, transparent 1px)",
                   ":root[data-theme=\"light\"] body { --aura-a: 180 188 255; --aura-b: 158 166 228; --aura-c: 148 197 254; }",
                   ':root[data-theme="light"] body[data-page="stats"]   { --aura-a: 140 225 255; --aura-b: 136 193 255; --aura-c: 129 229 217; }',
-                  "background-size: auto, 180px 180px, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;",
-                  "background-size: 180px 180px, auto, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;",
+                  # v2.17.28：侧栏色场垫底后，暗/亮两处 body::before 各多两层，
+                  # background-size 同步从 10 项变 12 项（层数与尺寸必须一一对齐）。
+                  "background-size: auto, auto, auto, 180px 180px, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;",
+                  "background-size: auto, auto, 180px 180px, auto, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;",
                   "rgba(178, 118, 235, .12)", "rgba(64, 205, 255, .09)",
                   "rgba(148, 84, 220, .12)", "rgba(38, 158, 215, .10)"))
               and "rgba(130, 143, 255, .12)" not in _hmgcss
-              and "background-size: auto, 180px 180px, auto, auto, auto, 44px 44px" not in _hmgcss, None)
+              and "background-size: auto, 180px 180px, auto, auto, auto, 44px 44px" not in _hmgcss
+              # 旧的 10 项 background-size 必须清零（色场加层后不再允许残留旧尺寸表）
+              and "background-size: auto, 180px 180px, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;" not in _hmgcss
+              and "background-size: 180px 180px, auto, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;" not in _hmgcss, None)
         # v2.17.8 拖拽丝滑化：FLIP 换位滑移（hmg.js 共享助手）+ rAF 合帧 + 异步变淡保拖影 + Firefox setData + 落点仅在保存失败时重渲
         check("T40n 拖拽丝滑化(FLIP助手flipMove/四拖拽面接线/rAF合帧/异步变淡/setData/失败才重渲/.dragging标记)",
               all(s in _hmgjs for s in ("function hmgFlipMove", "flipMove: hmgFlipMove", "prefers-reduced-motion: reduce"))
@@ -2814,6 +2819,191 @@ def main():
               and all("grpSave(d, kind)" in src for src in _grp43.values())
               and all("grpSave(d, 'settings')" in src or 'grpSave(d, "settings")' in src
                       for src in _grp43.values()), None)
+
+        # v2.17.28 毛玻璃材质：把「材质真的透」钉成回归锚点。
+        # 上一轮只修有可复核数字的债，视觉差异接近零，用户看不见变化；
+        # 本轮把侧栏/顶栏/弹窗遮罩/下拉菜单/抽屉遮罩统一到真玻璃材质，
+        # 并保留 prefers-reduced-transparency 的实心降级分支（无障碍不可省）。
+        check("T44a 毛玻璃材质(真透alpha/色场垫底/遮罩磨砂/减透明降级/菜单实测撤回)",
+              all(t in _hmgcss for t in (
+                  "--side-bg: rgba(19, 20, 24, .38);", "--topbar-bg: rgba(19, 21, 30, .42);",
+                  "--glass-sat: 1.65;", "--overlay-glass: rgba(5, 6, 12, .34);",
+                  "--side-bg: rgba(255, 255, 255, .42);", "--topbar-bg: rgba(255, 255, 255, .46);",
+                  "--overlay-glass: rgba(22, 23, 27, .18);"))
+              and "blur(26px) saturate(var(--glass-sat))" in _hmgcss
+              and "blur(20px) saturate(var(--glass-sat))" in _hmgcss
+              and "blur(16px) saturate(1.45)" in _hmgcss
+              and "blur(14px) saturate(1.35)" in _hmgcss
+              # 玻璃要有东西可糊：侧栏背后垫色场，两团错位叠出明暗差
+              and "radial-gradient(150px 230px at 4% 24%" in _hmgcss
+              and "radial-gradient(300px 120% at -2% 44%" in _hmgcss
+              # 镜面边缘补厚度
+              and "--glass-rim:" in _hmgcss and "--glass-rim-x:" in _hmgcss
+              # 无障碍降级分支必须还在：减透明 → 实心 + 关掉 backdrop-filter
+              and "@media (prefers-reduced-transparency: reduce)" in _hmgcss
+              and "backdrop-filter: none" in _hmgcss
+              # 下拉菜单必须保持实心：实测最坏底色下 err-ink 对比度掉到 1.88，玻璃化不可行
+              and "background: var(--surface-3); border: 1px solid var(--hairline-strong);" in _hmgcss
+              and "--menu-bg" not in _hmgcss, None)
+
+        # v2.17.28 实像素复核修掉的对比度债（§25.4）。
+        # 上一轮用 DOM 推断（取第一个不透明祖先当底色），对「彩色文字压在半透明色块上」
+        # 会按白底算，系统性漏报 8 条；改用截图实像素复核后逐条压暗到位。
+        check("T44b 实像素对比度修正(亮色hue2/3/5/7 + ok-ink)",
+              all(t in _hmgcss for t in (
+                  "--hue2: #1e6cd0;", "--hue3: #0b7992;", "--hue5: #257c3d;", "--hue7: #ae4780;",
+                  "--ok-ink: #16762e;"))
+              # v2.17.29：.ver 已由 ink-subtle 提为 ink-muted（光学高光抬高底色后 4.34 破 AA），
+              # 该项断言移到 T44d；此处只保留「不得退回 tertiary」这条底线。
+              and "min-width: 0; font-size: 10.5px; color: var(--ink-tertiary);" not in _hmgcss
+              # 旧值必须清零，防止改回来
+              and "--hue2: #1f6fd6;" not in _hmgcss and "--hue3: #0c7f9a;" not in _hmgcss
+              and "--hue5: #26803f;" not in _hmgcss and "--hue7: #b8508a;" not in _hmgcss
+              and "--ok-ink: #177c31;" not in _hmgcss, None)
+
+        # v2.17.29 光学玻璃带来的对比度修正（像素级 A/B 差分实测）：
+        # 加镜面高光层后侧栏左上角底色被抬高，.ver（10.5px 最小字号）在 ink-subtle 上
+        # 实测 4.34:1 —— 差 0.16 破 AA。提到 ink-muted（同色系只提明度，层级感不变）。
+        # 另修 §16.4 违规两处：side-ic 与侧栏「主题」文字压在半透明玻璃上却用 ink-tertiary。
+        check("T44d 光学玻璃对比度修正(.ver提ink-muted/side-ic与主题字改ink-subtle)",
+              "min-width: 0; font-size: 10.5px; color: var(--ink-muted);" in _hmgcss
+              and ".side-ic { display: inline-flex; color: var(--ink-subtle); flex: none; }" in _hmgcss
+              and 'font-size:12px;color:var(--ink-subtle);letter-spacing:.01em">主题</span>' in _hmgjs
+              # 旧写法必须清零
+              and "min-width: 0; font-size: 10.5px; color: var(--ink-subtle);" not in _hmgcss
+              and ".side-ic { display: inline-flex; color: var(--ink-tertiary); flex: none; }" not in _hmgcss
+              and 'color:var(--ink-tertiary);letter-spacing:.01em">主题</span>' not in _hmgjs, None)
+
+        # v2.17.29 光学玻璃：把「毛玻璃」从半透明膜升级成有折射结构的实体。
+        # 参考实现 = designbookmark.com/motion 的 glass-lens（lens.css）：
+        # 四层光学结构 ①镜面高光 ②边缘折射暗带 ③边缘亮边rim ④色散彩边，
+        # 外加 ticket.css 的指针跟随高光（--gx/--gy 驱动）。
+        # 上一轮只做了「透 + 色场」，缺这四层，所以看着像半透明塑料板。
+        check("T44c 光学玻璃四层(高光/折射暗带/亮边rim/色散彩边/指针跟随光斑)",
+              # 四个光学层令牌必须存在（暗色 + 亮色两套）
+              all(t in _hmgcss for t in (
+                  "--glass-spec-a:", "--glass-spec-b:", "--glass-refract-a:",
+                  "--glass-rim-hi:", "--glass-rim-lo:",
+                  "--glass-fringe:", "--glass-fringe-2:", "--glass-sheen-a:"))
+              # ① 镜面高光：两处（侧栏 / 遮罩）都用 radial-gradient 打窗光
+              and "radial-gradient(135% 58% at 10% -8%" in _hmgcss
+              and "radial-gradient(90% 60% at 22% -12%" in _hmgcss
+              # ② 边缘折射暗带
+              and "linear-gradient(to right, transparent 86%, rgba(0, 0, 0, var(--glass-refract-a)))" in _hmgcss
+              # ④ 色散彩边：上缘冷 / 右缘暖两条
+              and "linear-gradient(to bottom, var(--glass-fringe) 0, transparent 2px)" in _hmgcss
+              and "linear-gradient(to left, var(--glass-fringe-2) 0, transparent 2px)" in _hmgcss
+              # 指针跟随光斑层（纯 CSS 层 + screen 混合，对齐参考站 ticket.css）
+              and ".hmg-sheen {" in _hmgcss
+              and "radial-gradient(240px circle at var(--gx, 50%) var(--gy, 50%)" in _hmgcss
+              and "mix-blend-mode: screen;" in _hmgcss
+              # 触屏/减透明下不渲染光斑层
+              and "@media (hover: none), (pointer: coarse) { .hmg-sheen { display: none; } }" in _hmgcss
+              # JS 侧：指针坐标走 CSS 变量、rAF 节流、减动效不跟随
+              and all(t in _hmgjs for t in (
+                  'root.style.setProperty("--gx"', 'root.style.setProperty("--gy"',
+                  "requestAnimationFrame(apply)", "prefers-reduced-motion: reduce",
+                  "(hover: hover) and (pointer: fine)"))
+              # 弹窗遮罩同样挂光斑层（桌面最明显的一处玻璃时刻）
+              and ".mask > .hmg-sheen { z-index: 0; }" in _hmgcss
+              and ".mask > .modal { z-index: 1; }" in _hmgcss
+              # 减透明降级分支必须保留
+              and "@media (prefers-reduced-transparency: reduce)" in _hmgcss, None)
+
+        # v2.17.29 修 bug：指针跟随光斑层「从来没亮过」。
+        # 时序坑：hmg.js 在 </body> 前同步执行完，指针 IIFE 里的 refreshSheens()
+        # 在空 DOM 上把缓存刷成了空数组；侧栏/顶栏的 .hmg-sheen 是之后由
+        # hmgRenderShell() 注入的（model.html: hmg.js 先执行，renderShell 后调用），
+        # 于是这两个节点永远拿不到 .on → 光斑层 opacity 恒为 0。
+        # 弹窗遮罩因为 hmgOpenModal() 里补调了一次 refreshSheens() 才幸免——
+        # 这正是「只有一半生效」的来源，肉眼很难归因。
+        # 实测修复前：桌面侧栏 sheen.on = 0 / opacity 0；修复后 = 2 / opacity 1。
+        _rs_i = _hmgjs.index("function hmgRenderShell() {")
+        _rs = _hmgjs[_rs_i:_hmgjs.index("\n}\n", _rs_i)]
+        check("T44e 指针光斑层登记时序(renderShell 注入后必须刷新缓存)",
+              # 壳注入完必须再刷一次缓存，否则侧栏/顶栏光斑永远不亮
+              "if (window.hmgRefreshSheens) window.hmgRefreshSheens();" in _rs
+              # 两处调用都要在：弹窗遮罩（动态插入）+ 壳（静态注入）
+              and _hmgjs.count("if (window.hmgRefreshSheens) window.hmgRefreshSheens();") >= 2
+              # 壳内确实注入了光斑层节点
+              and 'class="hmg-sheen"' in _rs
+              # on/off 开关契约：默认 opacity 0，靠 .on 点亮（差分取证靠这个开关做隔离）
+              and ".hmg-sheen.on { opacity: 1; }" in _hmgcss
+              and "position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0;" in _hmgcss,
+              None)
+
+        # ── v2.17.30 卡片玻璃 + 亮色侧栏黑边修正 ──
+        # 用户反馈：① 供应商卡/模型池卡「还是单独的」（各自一块实心板），
+        #          要毛玻璃、隐隐约约能看到后面；② 白天主题侧边栏有黑色阴影，不好看。
+        _model_html = open(os.path.join(REPO, "static", "hmg-admin", "model.html"), encoding="utf-8").read()
+        _stats_html = open(os.path.join(REPO, "static", "hmg-admin", "stats.html"), encoding="utf-8").read()
+        _plugins_html = open(os.path.join(REPO, "static", "hmg-admin", "plugins.html"), encoding="utf-8").read()
+        _logs_html = open(os.path.join(REPO, "static", "hmg-admin", "logs.html"), encoding="utf-8").read()
+        check("T44f 卡片玻璃化(容器卡带模糊/密集卡小半径/令牌单源/减透明降级)",
+              # 令牌单源（暗色 + 亮色两套）
+              _hmgcss.count("--card-glass:") == 2
+              and _hmgcss.count("--card-glass-hover:") == 2
+              and _hmgcss.count("--card-glass-blur:") == 2
+              and _hmgcss.count("--card-glass-sat:") == 2
+              and _hmgcss.count("--card-glass-blur-dense:") == 2
+              # 容器卡（.card）必须带 backdrop-filter
+              and "background: var(--card-glass); border: 1px solid var(--hairline); border-radius: var(--r-lg);" in _hmgcss
+              and "backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));" in _hmgcss
+              # 页面私有三族引用同一套令牌（不各自写死数值）
+              and "background: var(--card-glass);" in _stats_html
+              and "backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));" in _stats_html
+              and "background: var(--card-glass);" in _plugins_html
+              and "backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));" in _plugins_html
+              # 密集行卡用更小半径
+              and "backdrop-filter: blur(var(--card-glass-blur-dense)) saturate(var(--card-glass-sat));" in _logs_html
+              # hover 走玻璃态而不是实心 surface-2
+              and "background: var(--card-glass-hover); border-color: var(--hairline-strong);" in _hmgcss
+              # 减透明降级：卡片回到实心 surface-1 且关闭模糊
+              and ".card, .stat-card, .pc-card, .log-card {\n    background: var(--surface-1);" in _hmgcss
+              # 旧实心写法必须清零
+              and "background: var(--surface-1); border: 1px solid var(--hairline); border-radius: var(--r-lg);" not in _hmgcss
+              and "background: var(--surface-1); border: 1px solid var(--hairline); border-radius: 12px; padding: 16px; position: relative;" not in _stats_html
+              and "background: var(--surface-1); border: 1px solid var(--hairline); border-radius: 12px; padding: 16px;\n  display: flex;" not in _plugins_html
+              and "background: var(--surface-1); border: 1px solid var(--hairline); border-radius: 12px; padding: 12px 16px; margin-bottom: 10px;" not in _logs_html,
+              None)
+
+        _sb_i = _hmgcss.index("#hmg-sidebar {")
+        _sb = _hmgcss[_sb_i:_hmgcss.index("\n}", _sb_i)]
+        # 只看 box-shadow 声明行：background 里的 rgba(0,0,0,var(--glass-refract-a))
+        # 是有意保留的「折射暗带」（亮色已降到 .13），它承担玻璃厚度感，不是那条脏黑投影
+        _sb_shadow = " ".join(ln for ln in _sb.splitlines() if "box-shadow" in ln)
+        check("T44g 亮色侧栏黑边修正(edge-dark转淡/外投影令牌化/model-id提色阶)",
+              # 亮色右缘暗线从「近黑 .13」改为「更淡更偏冷的灰 .07」
+              ("--glass-edge-dark: rgba(58, 62, 78, .07);" in _hmgcss)
+              and "--glass-edge-dark: rgba(22, 23, 27, .13);" not in _hmgcss
+              # 侧栏外投影令牌化（暗色黑 / 亮色靭）；#hmg-sidebar 的 box-shadow 必须走令牌，
+              # 且不能残留任何写死的 rgba(0,0,0) 黑投影（暗色令牌值本身允许黑）
+              and _hmgcss.count("--glass-sidebar-shadow:") == 2
+              and "var(--glass-sidebar-shadow);" in _sb_shadow
+              and "rgba(0, 0, 0" not in _sb_shadow
+              and "rgba(0,0,0" not in _sb_shadow
+              # .model-id 提一档：卡片变半透明后 tertiary 压在玻璃上实测 4.30 破 AA，且违反 §16.4
+              and ".model-row .model-id { font-weight: 400; font-size: 12px; color: var(--ink-subtle);" in _model_html
+              and ".model-row .model-id { font-weight: 400; font-size: 12px; color: var(--ink-tertiary);" not in _model_html,
+              None)
+
+        # v2.17.30 身份色块垫实心底：
+        # 卡片玻璃化后，tint 叠在玻璃卡上 = 半透明叠半透明，头像字母底色随卡片漂移，
+        # 实测亮色 hue2/3/4/5/7 从 4.51~4.65 掉到 4.34~4.38（破 AA）。
+        # 修法是给 tint 垫一层不透明的 --surface-1：字母底色不再随卡片透明度漂移，
+        # 两态对比度回到卡片半透明前的已验收值（最差 4.51）。
+        _hue_rules = [ln.strip() for ln in _hmgcss.splitlines() if ln.strip().startswith(".hue-")]
+        check("T44h 身份色块垫实底下(字母底色不随卡片透明度漂移)",
+              # 8 条相位规则齐全，且都改成「tint 叠在 surface-1 上」
+              len(_hue_rules) == 8
+              and all(("linear-gradient(var(--hue" in ln) and ("), var(--surface-1);" in ln)
+                      and ("color: var(--hue" in ln) for ln in _hue_rules)
+              # 旧的裸 tint 写法必须清零（否则 tint 又会直接叠在玻璃卡上）
+              and not any(re.match(r"^\.hue-\d \{ background: var\(--hue\d-t\);", ln) for ln in _hue_rules)
+              # 徽章仍走裸 tint（实测 badge 8.78/9.73，余量大，不动）
+              and ".badge-one { background: var(--hue1-t); color: var(--hue1); }" in _hmgcss
+              and ".badge-idle { background: var(--hue6-t); color: var(--hue6); }" in _hmgcss,
+              None)
 
     finally:
         try:
