@@ -2484,7 +2484,10 @@ def main():
         check("T40h logs页业务接线(原因码全集含余量熔断/池筛选/增量刷新/序号守卫/5s轮询)",
               all(s in _pages40["logs"].text for s in ("provider_quota_exhausted", "fallback_switch_error", "peak_blocked",
                   "reasonChip", "formatDetail", "_logLoadSeq", "populateLogFilter", "HMG.poll.start",
-                  "HMG.avatarDot(d.pool_name)", "HMG.busy(this, loadDecisions())", 'class="empty loading"')), None)
+                  "HMG.avatarDot(d.pool_name)", "HMG.busy(this, loadDecisions())",
+                  # v2.17.30：首屏占位从「一句加载中…」换成 6 块结构化 KPI 骨架，
+                  # 旧的 class="empty loading" 已随之退役——锚点跟着改钉新形态，不留假锚点。
+                  'class="kpi sk"')), None)
         check("T40i keys页业务接线(创建编辑/轮换日志/用量历史SVG/专属池/管理员伪Key#0)",
               all(s in _pages40["keys"].text for s in ("function loadKeys", "function submitKey", "showKeyRotations",
                   "loadKeyUsage", "usage-hours", "loadKeyOwnPool", "管理员（服务器密钥）",
@@ -2548,7 +2551,12 @@ def main():
                   "--ink-subtle: #9ea4bb;", "--ink-tertiary: #828aa2;",
                   "select.inp {\n  appearance: none;", ".btn-ghost.danger-hover:hover", ".btn svg { width: 14px"))
               and "appearance: auto" not in _hmgcss
-              and "color: var(--ink-subtle); }  /* v2.17.12：surface-2 底按约束用 ink-subtle" in _pages40["logs"].text, None)
+              # v2.17.30：调用记录改为表格后，展开链路的行底色是 surface-2，原因 chip 改用 surface-1 底
+              # （否则 chip 与链路底同色 = 看不见）；文字仍守 §16.4 用 ink-subtle，不得降到 tertiary。
+              and ".rsn-skip { background: var(--surface-1); color: var(--ink-subtle); }" in _pages40["logs"].text
+              and ".rsn-neutral { background: var(--surface-1); color: var(--ink-subtle); }" in _pages40["logs"].text
+              and not any(re.search(r"\.rsn-\w+ \{[^}]*var\(--ink-tertiary\)", ln)
+                          for ln in _pages40["logs"].text.splitlines()), None)
         # v2.17.12 徽章语义/布局分组/emoji→线性 SVG（工作单 §16.5/§16.6/§16.8）：badge-warn 只留真告警、
         # 池卡控件两行分组、note-box 降权、汉堡去 theme-btn、身份色哈希种子掺长度、data-icon 静态图标注入器
         check("T40s 徽章语义+布局分组+emoji换SVG(badge-warn仅告警/池卡两行分组/note-box降权/汉堡修复/哈希种子/图标注入器)",
@@ -2587,7 +2595,10 @@ def main():
                   ".i-tip::before { content: \"\"; position: absolute; inset: -5px;"))
               and all(t in _pages40["logs"].text for t in (
                   'id="live-spark"', "const SPARK_N = 48;", "function sparkPush(",
-                  "if (data) sparkPush((data.decisions || []).length);",
+                  # v2.17.30：环形缓冲仍是 48 采样，但采样对象从「本轮返回条数」改为「本轮新增请求数」——
+                  # 返回条数被 limit=500 封顶，繁忙池上恒为 500，曲线是假的（吞吐被 limit 削平）。
+                  "if (sparkPts.length > SPARK_N) sparkPts.shift();",
+                  "sparkPush(raw.filter(d => Number(d.id) > _lastMaxId).length);",
                   ".live-spark svg { display: block; }", '@media (max-width: 767px) { .live-spark { display: none; } }'))
               and all(t in _pages40["pools"].text for t in (
                   ".i-tip { position: relative;", ".i-tip::before { content: \"\"; position: absolute; inset: -5px;"))
@@ -2954,12 +2965,12 @@ def main():
               and "backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));" in _stats_html
               and "background: var(--card-glass);" in _plugins_html
               and "backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));" in _plugins_html
-              # 密集行卡用更小半径
+              # 密集区用更小半径（v2.17.30：调用记录页改为表格后，密集令牌由 KPI 条 + 表容器使用）
               and "backdrop-filter: blur(var(--card-glass-blur-dense)) saturate(var(--card-glass-sat));" in _logs_html
               # hover 走玻璃态而不是实心 surface-2
               and "background: var(--card-glass-hover); border-color: var(--hairline-strong);" in _hmgcss
               # 减透明降级：卡片回到实心 surface-1 且关闭模糊
-              and ".card, .stat-card, .pc-card, .log-card {\n    background: var(--surface-1);" in _hmgcss
+              and ".card, .stat-card, .pc-card {\n    background: var(--surface-1);" in _hmgcss
               # 旧实心写法必须清零
               and "background: var(--surface-1); border: 1px solid var(--hairline); border-radius: var(--r-lg);" not in _hmgcss
               and "background: var(--surface-1); border: 1px solid var(--hairline); border-radius: 12px; padding: 16px; position: relative;" not in _stats_html
@@ -3003,6 +3014,108 @@ def main():
               # 徽章仍走裸 tint（实测 badge 8.78/9.73，余量大，不动）
               and ".badge-one { background: var(--hue1-t); color: var(--hue1); }" in _hmgcss
               and ".badge-idle { background: var(--hue6-t); color: var(--hue6); }" in _hmgcss,
+              None)
+
+        # ── v2.17.30 调用记录页：选模决策卡片 → 请求级调用统计表 ──
+        # 用户诉求：① 每次请求 = 1 行（含失败行），状态/最终模型/延迟/token 一行读完；
+        #          ② 顶部给聚合数字（请求数/成功/429/失败/平均延迟/总 token）；
+        #          ③ 路径按需展开看完整 steps 链；④ 筛选（池/状态/时间范围）。
+        # 数据源仍只用 decision_log（后端零改动）：尝试次数 / 总延迟 / 最终状态 / 最终模型
+        # 全部由 steps 自身推导——推导口径见工单 §28.1。
+        _hf_html = open(os.path.join(REPO, "static", "hfadmin.html"), encoding="utf-8").read()
+        _idx_html = open(os.path.join(REPO, "static", "index.html"), encoding="utf-8").read()
+        _db_py = open(os.path.join(REPO, "app", "core", "database.py"), encoding="utf-8").read()
+        _routes_py = open(os.path.join(REPO, "app", "admin", "routes.py"), encoding="utf-8").read()
+        # decision_log 列定义（前端读这 9 列，锁住契约）
+        _dbi = _db_py.index("CREATE TABLE IF NOT EXISTS decision_log (")
+        _dcols = _db_py[_dbi:_db_py.index(")", _dbi)]
+        check("T44i 调用记录统计表(一行一请求/三态status/延迟口径/聚合条/筛选/展开)",
+              # ① 真表格 + 链式展开行（不再是卡片流）
+              ('<tbody id="log-body">' in _logs_html)
+              and ('class="tbl log-tbl"' in _logs_html)
+              and ("log-chain" in _logs_html)
+              and ("row-toggle" in _logs_html)
+              # ② 顶部聚合条：6 个 KPI 标签齐全
+              and ('id="log-kpi"' in _logs_html)
+              and all(('"' + k + '"') in _logs_html
+                      for k in ("请求数", "成功", "429", "失败", "平均延迟", "总 token"))
+              # ③ 三个筛选：池（走后端）/ 状态 / 时间范围（本地）
+              and ('id="log-pool-filter"' in _logs_html)
+              and ('id="log-status-filter"' in _logs_html)
+              and ('id="log-range-filter"' in _logs_html)
+              # ④ 派生口径三件套：attempt 识别 / 三态 status / 延迟求和（含成功步 upstream_ms）
+              and ("d.latency_ms != null || d.status != null || d.upstream_ms != null" in _logs_html)
+              and ('status = "ok"' in _logs_html)
+              and ('"429" : "failed"' in _logs_html)
+              and ('"failed"' in _logs_html)
+              and ("dt.upstream_ms" in _logs_html)
+              # ⑤ 拉取上限 500（原来 100 条撑不住「展示全部请求」）
+              and ("/admin/decisions?limit=500" in _logs_html)
+              # ⑥ 旧的「选模决策卡片」渲染路径必须清零
+              and ("decisionInner" not in _logs_html)
+              and ("log-card" not in _logs_html)
+              and ('id="log-list"' not in _logs_html),
+              None)
+
+        check("T44j 旧面板同款统计表(不引新面板资源/后端零改动/admin旧面板未动)",
+              # ① /hfadmin 的「调用记录」tab 同样是请求级统计表
+              ('<tbody id="log-body">' in _hf_html)
+              and ('id="log-kpi"' in _hf_html)
+              and ('id="log-status-filter"' in _hf_html)
+              and ('id="log-range-filter"' in _hf_html)
+              and ("function logDerive(" in _hf_html)
+              and ("/admin/decisions?limit=500" in _hf_html)
+              and ('请求数' in _hf_html)
+              # ② 旧卡片路径清零（CSS 聚光灯 / JS decisionInner / DOM log-list）
+              and ("decisionInner" not in _hf_html)
+              and (".log-card" not in _hf_html)
+              and ('id="log-list"' not in _hf_html)
+              # ③ 两个面板各自独立：旧面板不得引用 hmg-admin 的共享资产
+              and ("hmg-admin/assets" not in _hf_html)
+              # ④ 后端零改动 —— 锁住前端依赖的契约：
+              #    decision_log 的 9 列、steps 在 API 层已解析成数组、/decisions 仍封顶 500
+              and all(c in _dcols
+                      for c in ("id INTEGER PRIMARY KEY AUTOINCREMENT", "ts REAL NOT NULL",
+                                "pool_name TEXT", "requested TEXT", "selected TEXT",
+                                "estimated_tokens INTEGER", "actual_tokens INTEGER",
+                                "steps TEXT", "caller TEXT"))
+              and ('d["steps"] = json.loads(d["steps"])' in _db_py)
+              and "limit=min(limit, 500)" in _routes_py
+              # ⑤ /admin 旧面板（static/index.html）本轮不动：仍走卡片视图
+              and ("decisionInner" in _idx_html)
+              and (".log-card" in _idx_html),
+              None)
+
+        # T44k：调用记录页 UI 优化（骨架屏 / 空态两种 + 清除筛选 / 整行可点 / 时间同构 / scope）
+        check("T44k 调用记录页UI优化(骨架屏/空态两种+清除筛选/整行可点/时间同构/scope)",
+              # ① 首屏结构化骨架（6 块占位 + aria-busy 态切换），不是一句「加载中…」
+              ('class="kpi sk"' in _logs_html)
+              and ('aria-busy="true"' in _logs_html)
+              and ('aria-busy", "false"' in _logs_html)
+              # ② 空态分两种：真空数据给「刷新」，筛选无匹配给「清除筛选」（且清除动作真能恢复）
+              and ("function emptyHtml(" in _logs_html)
+              and ("function clearLogFilters(" in _logs_html)
+              and ("当前筛选没有匹配的请求" in _logs_html)
+              and ("暂无调用记录" in _logs_html)
+              and ("清除筛选" in _logs_html)
+              # ③ 整行可点展开（▸ 太小藏得深）；拖选文本不误触 → 必须有选择态判定
+              and ("function toggleRow(" in _logs_html)
+              and ("window.getSelection" in _logs_html)
+              # ④ 时间列两面板同构 MM-DD HH:mm:ss，完整时间（带年份）进 title
+              and ("function fmtTsFull(" in _logs_html)
+              and ("function logFmtTs(" in _hf_html)
+              and ("function logFmtTsFull(" in _hf_html)
+              and ("const t = logFmtTs(d.ts);" in _hf_html)
+              and ("const t = new Date(d.ts * 1000).toLocaleString" not in _hf_html)
+              # ⑤ 表头 9 列全部 scope="col"（两面板各 9 个，不多不少）
+              and (_logs_html.count('scope="col"') == 9)
+              and (_hf_html.count('scope="col"') == 9)
+              # ⑥ 旧面板同款：空态 / 清除筛选 / 整行可点 / 骨架 / 时间同构
+              and ("function logEmptyHtml(" in _hf_html)
+              and ("function clearLogFilters(" in _hf_html)
+              and ("function logToggleRow(" in _hf_html)
+              and ('class="kpi sk"' in _hf_html)
+              and ("window.getSelection" in _hf_html),
               None)
 
     finally:

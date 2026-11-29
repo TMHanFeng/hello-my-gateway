@@ -537,25 +537,66 @@ select { max-width: 100%; }
 .chip-err { background: rgba(255, 59, 48, 0.1); color: #d70015; }
 .chip-wait { background: rgba(255, 159, 10, 0.15); color: #a04a00; }
 
-/* 调用记录 */
-.log-card {
-  background: rgba(255, 255, 255, 0.92); border: 1px solid rgba(0, 0, 0, 0.05); border-radius: var(--r);
-  padding: 15px 18px; margin-bottom: 12px;
-  box-shadow: var(--shadow-card);
-}
-/* 调用记录动态插入：增量到达的新记录下滑入场 + 高亮闪光（首次加载不闪） */
-@keyframes logIn { from { opacity: 0; transform: translateY(-14px); } }
-@keyframes logFlash { 0% { background: var(--teal-dim); border-color: var(--teal); } }
-.log-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; margin-bottom: 10px; }
-.log-time { font-family: var(--mono); color: var(--muted); }
-.log-pool { background: rgba(120, 120, 128, 0.09); padding: 2px 10px; border-radius: 980px; color: var(--muted); }
-.log-selected { font-family: var(--mono); font-weight: 650; margin-left: auto; }
-.log-selected.ok { color: #1b7a3d; }
-.log-selected.fail { color: #d70015; }
-.log-steps { display: flex; flex-direction: column; gap: 5px; }
+/* 调用记录（v2.17.30：选模决策卡片 → 请求级调用统计表）
+   每次请求一行；状态/最终模型/尝试数/延迟/token 一行读完；steps 折叠进「路径」列按需展开。
+   数据源仍是 decision_log（后端零改动）。 */
+.kpi-row { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); margin-bottom: 14px; }
+.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 9px 12px 10px; box-shadow: var(--shadow-card); min-width: 0; }
+.kpi-k { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi-v { font-size: 21px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.3; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi.ok .kpi-v { color: #1b7a3d; }
+.kpi.warn .kpi-v { color: #a04a00; }
+.kpi.err .kpi-v { color: #d70015; }
+.ltbl-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); box-shadow: var(--shadow-card); }
+table.ltbl { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 1000px; }
+.ltbl th { text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; position: sticky; top: 0; background: var(--panel); z-index: 2; }
+.ltbl td { padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.ltbl tbody tr:last-child td { border-bottom: none; }
+.ltbl tbody tr { transition: background-color 160ms var(--ease-out); }
+.ltbl tbody tr:hover { background: rgba(120, 120, 128, .07); }
+.ltbl tbody tr.log-row.open > td { background: rgba(120, 120, 128, .09); }
+.ltbl .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ltbl .cell-time { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.ltbl .cell-pool { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ltbl .cell-caller { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ltbl .cell-model { font-family: var(--mono); font-size: 12px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
+.ltbl .cell-model.none { font-family: var(--sans); font-size: 13px; color: var(--muted); }
+.st-cell { display: flex; align-items: center; gap: 6px; }
+.st-reason { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.st-badge { display: inline-flex; padding: 1.5px 9px; border-radius: 980px; font-size: 11px; font-weight: 500; }
+.st-ok { background: rgba(52, 199, 89, .14); color: #1b7a3d; }
+.st-429 { background: rgba(255, 159, 10, .15); color: #a04a00; }
+.st-fail { background: rgba(255, 59, 48, .1); color: #d70015; }
+.att-cell { display: inline-flex; align-items: center; gap: 5px; justify-content: flex-end; }
+.att-429 { font-size: 11px; color: #a04a00; background: rgba(255, 159, 10, .15); border-radius: 6px; padding: 0 5px; white-space: nowrap; }
+.row-toggle { border: none; background: transparent; color: var(--muted); cursor: pointer; padding: 2px 6px; border-radius: 6px; min-width: 28px; min-height: 28px; line-height: 1; }
+.row-toggle:hover { color: var(--text); background: rgba(120, 120, 128, .1); }
+.row-toggle::after { content: "▸"; font-size: 12px; }
+tr.log-row.open .row-toggle::after { content: "▾"; }
+tr.lchain { display: none; }
+tr.lchain.show { display: table-row; }
+tr.lchain > td { background: rgba(120, 120, 128, .07); padding: 10px 14px 12px; }
+.chain-head { font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+.log-note { font-size: 11.5px; color: var(--muted); margin-top: 8px; line-height: 1.7; }
+
+/* 首屏 KPI 骨架（结构化占位，复用本面板既有 .skeleton 微光；仅首载，轮询不重放） */
+.kpi.sk { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: 7px; }
+.kpi.sk i { display: block; height: 9px; border-radius: 4px; }
+.kpi.sk i.v { height: 15px; width: 58%; }
+
+/* 空态：真空数据 vs 筛选无匹配，各给一个明确的下一步动作 */
+.log-empty { padding: 30px 14px; text-align: center; }
+.log-empty-t { font-size: 14px; font-weight: 600; color: var(--text); }
+.log-empty-d { font-size: 12.5px; color: var(--muted); margin-top: 6px; line-height: 1.7; }
+.log-empty-a { margin-top: 13px; }
+
+/* 整行可点展开（▸ 太小、藏在最右列，可发现性差）；行尾按钮仍是键盘可达的 a11y 锚点 */
+.ltbl tbody tr.log-row { cursor: pointer; }
+/* 步骤链（展开后）：与密钥轮换列表共用 .log-step / .rsn 样式 */
+.log-steps { display: flex; flex-direction: column; gap: 5px; border-top: 1px solid var(--line); padding-top: 8px; }
 .log-step { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .s-model { font-family: var(--mono); color: var(--text); word-break: break-all; }
-.s-arrow { color: rgba(0, 0, 0, 0.25); }
+.s-arrow { color: rgba(0, 0, 0, .25); }
 .rsn { display: inline-flex; padding: 1.5px 9px; border-radius: 980px; font-size: 11px; font-weight: 500; }
 .rsn-selected { background: rgba(52, 199, 89, 0.14); color: #1b7a3d; }
 .rsn-skip { background: rgba(120, 120, 128, 0.1); color: var(--muted); }
@@ -763,8 +804,8 @@ select { max-width: 100%; }
     pointer-events: none;
   }
   .pool-item:hover::after { opacity: 1; }
-  /* 用量统计 / 调用记录卡片同款聚光灯 */
-  .stat-card, .log-card { position: relative; overflow: hidden; }
+  /* 用量统计卡片同款聚光灯（调用记录已改为表格，无卡片可聚光） */
+  .stat-card { position: relative; overflow: hidden; }
   .stat-card::after {
     content: ''; position: absolute; inset: 0; border-radius: inherit;
     background: radial-gradient(380px circle at var(--mx, 50%) var(--my, 50%), rgba(0, 113, 227, 0.09), transparent 65%);
@@ -782,13 +823,6 @@ select { max-width: 100%; }
     pointer-events: none;
   }
   .stat-card:hover::after, .stat-card:hover::before { opacity: 1; }
-  .log-card::after {
-    content: ''; position: absolute; inset: 0; border-radius: inherit;
-    background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(0, 113, 227, 0.06), transparent 65%);
-    opacity: 0; transition: opacity 240ms var(--ease-out);
-    pointer-events: none;
-  }
-  .log-card:hover::after { opacity: 1; }
 }
 /* 品牌小细节：logo 渐变字 + 登录状态点呼吸 */
 .logo-mark { background: linear-gradient(135deg, #0071e3 10%, #5e5ce6 55%, #af52de 95%); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -945,16 +979,40 @@ select { max-width: 100%; }
     <div class="pane-head">
       <div>
         <div class="pane-title">调用记录</div>
-        <div class="pane-hint">每次调用的选模过程与切换依据。绿=选中，灰=排除，黄=切换。</div>
+        <div class="pane-hint">每次请求一行 · 行尾展开完整选模链路 · 每 5 秒自动刷新</div>
       </div>
       <div class="pane-actions">
         <select id="log-pool-filter" onchange="loadDecisions()">
           <option value="">全部池</option>
         </select>
+        <select id="log-status-filter" onchange="renderLogTable()">
+          <option value="">全部状态</option>
+          <option value="ok">成功</option>
+          <option value="429">429 限流</option>
+          <option value="failed">失败</option>
+        </select>
+        <select id="log-range-filter" onchange="renderLogTable()">
+          <option value="0">全部时间</option>
+          <option value="300">近 5 分钟</option>
+          <option value="3600">近 1 小时</option>
+          <option value="86400">近 24 小时</option>
+        </select>
         <button class="btn btn-ghost btn-sm" onclick="loadDecisions()">刷新</button>
       </div>
     </div>
-    <div id="log-list"><div class="spinner"></div></div>
+    <div class="kpi-row" id="log-kpi" aria-busy="true"><div class="kpi sk"><i class="skeleton"></i><i class="skeleton v"></i></div><div class="kpi sk"><i class="skeleton"></i><i class="skeleton v"></i></div><div class="kpi sk"><i class="skeleton"></i><i class="skeleton v"></i></div><div class="kpi sk"><i class="skeleton"></i><i class="skeleton v"></i></div><div class="kpi sk"><i class="skeleton"></i><i class="skeleton v"></i></div><div class="kpi sk"><i class="skeleton"></i><i class="skeleton v"></i></div></div>
+    <div class="ltbl-wrap">
+      <table class="ltbl">
+        <thead>
+          <tr>
+            <th scope="col">时间</th><th scope="col">池</th><th scope="col">调用方</th><th scope="col">状态</th><th scope="col">最终模型</th>
+            <th scope="col" class="r">尝试</th><th scope="col" class="r">延迟</th><th scope="col" class="r">token</th><th scope="col" class="r">路径</th>
+          </tr>
+        </thead>
+        <tbody id="log-body"></tbody>
+      </table>
+    </div>
+    <div class="log-note" id="log-note"></div>
   </section>
 
   <!-- ════════ API 密钥 ════════ -->
@@ -3870,11 +3928,16 @@ const REASON_BASE = {
   context_exceeded: ['超上下文窗口', 'rsn-skip'],
   context_overflow: ['上下文超限·不冷却透传', 'rsn-warn'],
   no_vision: ['不支持图片', 'rsn-skip'],
+  image_format_unsupported: ['上游不支持图片', 'rsn-skip'],
   one_time_expired: ['一次性已失效', 'rsn-skip'],
   peak_blocked: ['高峰时段', 'rsn-skip'],
   already_tried: ['本轮已尝试', 'rsn-neutral'],
   pool_exhausted: ['子池无可用接口', 'rsn-skip'],
   cycle: ['循环引用已跳过', 'rsn-warn'],
+  ref_not_found: ['引用失效', 'rsn-warn'],
+  switch_no_match: ['切换侧无候选', 'rsn-warn'],
+  affinity_selected: ['亲和命中', 'rsn-selected'],
+  single_override_selected: ['单模型锁定', 'rsn-selected'],
   switch_429: ['上游限流 → 切换', 'rsn-warn'],
   switch_error: ['上游错误 → 切换', 'rsn-warn'],
   fallback_selected: ['兜底池选中', 'rsn-selected'],
@@ -3888,6 +3951,11 @@ function formatDetail(reason, d) {
   const fmtNum = (n) => (typeof n === 'number' ? n.toLocaleString('en-US') : n);
   const tail = (s) => ' · ' + s;
   switch (reason) {
+    case 'selected': case 'fallback_selected': case 'affinity_selected': case 'single_override_selected':
+      if (d.upstream_ms != null) return tail(`上游 ${d.upstream_ms}ms` + (d.route_ms != null ? ` · 路由 ${d.route_ms}ms` : ''));
+      return '';
+    case 'image_format_unsupported':
+      return d.status != null ? tail(`HTTP ${d.status}`) : '';
     case 'quota_exhausted':
       if (d.used != null && d.limit != null) {
         const pct = d.limit > 0 ? Math.round(d.used / d.limit * 100) : 0;
@@ -3946,9 +4014,16 @@ function formatDetail(reason, d) {
 }
 
 function reasonChip(reason, detail) {
-  const [label, cls] = REASON_BASE[reason] || [reason, 'rsn-neutral'];
-  const extra = formatDetail(reason, detail);
-  return `<span class="rsn ${cls}" title="${esc((label + extra).slice(1))}">${esc(label)}${extra ? `<span style="opacity:.75">${esc(extra)}</span>` : ''}</span>`;
+  let key = reason, extra = '';
+  if (typeof reason === 'string' && reason.includes(':') && !REASON_BASE[reason]) {
+    const p = reason.split(':')[0];
+    key = REASON_BASE[p] ? p : reason;
+    extra = ' · ' + reason.slice(p.length + 1);
+  }
+  const base = REASON_BASE[key] || [String(reason || '—'), 'rsn-neutral'];
+  const label = base[0] + extra;
+  const extraTxt = formatDetail(reason, detail);
+  return `<span class="rsn ${base[1]}" title="${esc((label + extraTxt).slice(1))}">${esc(label)}${extraTxt ? `<span style="opacity:.75">${esc(extraTxt)}</span>` : ''}</span>`;
 }
 async function populateLogFilter() {
   const data = await api('/admin/pools');
@@ -3958,79 +4033,302 @@ async function populateLogFilter() {
   sel.innerHTML = '<option value="">全部池</option>' + Object.keys(data.pools).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
   sel.value = cur;
 }
-function decisionInner(d) {
-  const t = new Date(d.ts * 1000).toLocaleString('zh-CN', { hour12: false });
-  const ok = !!d.selected;
-  const steps = (d.steps || []).map(s => `
+/* ── 单请求派生指标（全部来自 decision_log 自身，后端零改动）────────────
+   · 尝试次数 = steps 里「真正打到上游」的步（detail 带 latency_ms / status / upstream_ms）
+                ——选模阶段的跳过步（用量尽、RPM 顶、冷却中…）不算尝试
+   · 总延迟   = 各次上游尝试耗时之和（失败步 latency_ms，成功步 upstream_ms）
+   · 最终状态 = selected 非空 → ok；否则按最后一次尝试判 429 / failed
+   · 最终模型 = 成功取 selected；失败取最后一次尝试命中的模型
+   ─────────────────────────────────────────────────────────────── */
+function logSteps(d) {
+  let s = d && d.steps;
+  if (typeof s === 'string') { try { s = JSON.parse(s); } catch (e) { s = []; } }
+  return Array.isArray(s) ? s : [];
+}
+function logIsAttempt(s) {
+  const dt = s && s.detail;
+  if (!dt || typeof dt !== 'object') return false;
+  return dt.latency_ms != null || dt.status != null || dt.upstream_ms != null;
+}
+function logDerive(d) {
+  const steps = logSteps(d);
+  const att = [];
+  let r429 = 0;
+  for (const s of steps) {
+    if (!logIsAttempt(s)) continue;
+    att.push(s);
+    const dt = s.detail || {};
+    if (dt.status === 429 || /429/.test(String(s.reason || ''))) r429++;
+  }
+  const ok = !!(d.selected && String(d.selected).trim());
+  let status = 'ok';
+  if (!ok) {
+    const last = att[att.length - 1];
+    const ld = (last && last.detail) || {};
+    status = (last && (ld.status === 429 || /429/.test(String(last.reason || '')))) ? '429' : 'failed';
+  }
+  let latency = null;
+  for (const s of att) {
+    const dt = s.detail || {};
+    const v = dt.latency_ms != null ? dt.latency_ms : dt.upstream_ms;
+    if (v != null) latency = (latency || 0) + (Number(v) || 0);
+  }
+  const lastAtt = att[att.length - 1];
+  let reasonShort = '';
+  if (!ok) {
+    if (!lastAtt) {
+      const ls = steps[steps.length - 1];
+      reasonShort = ls ? ((REASON_BASE[ls.reason] || [ls.reason])[0]) : '无候选';
+    } else {
+      const dt = lastAtt.detail || {};
+      reasonShort = dt.status != null ? 'HTTP ' + dt.status
+        : dt.error_type ? String(dt.error_type)
+        : ((REASON_BASE[lastAtt.reason] || [lastAtt.reason])[0]);
+    }
+  }
+  return { ok, status, attempts: att.length, r429, latency, reasonShort, steps,
+           finalModel: ok ? d.selected : (lastAtt ? lastAtt.model : '') };
+}
+function logFmtMs(ms) {
+  if (ms == null) return '—';
+  if (ms < 1000) return Math.round(ms) + 'ms';
+  if (ms < 60000) return (ms / 1000).toFixed(2) + 's';
+  const m = Math.floor(ms / 60000), s = Math.round((ms % 60000) / 1000);
+  return m + 'm' + String(s).padStart(2, '0') + 's';
+}
+/* 时间：列内 MM-DD HH:mm:ss（与新面板同构，扫描口径一致），完整时间放 title 备查 */
+function logFmtTs(sec) {
+  if (!sec) return '-';
+  const d = new Date(sec * 1000);
+  const p = x => String(x).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function logFmtTsFull(sec) {
+  if (!sec) return '';
+  const d = new Date(sec * 1000);
+  const p = x => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function logRowCells(d) {
+  const x = d._x;
+  const badge = x.status === 'ok' ? '<span class="st-badge st-ok">成功</span>'
+    : x.status === '429' ? '<span class="st-badge st-429">429</span>'
+    : '<span class="st-badge st-fail">失败</span>';
+  const reason = x.status === 'ok' ? '' : '<span class="st-reason">' + esc(x.reasonShort) + '</span>';
+  const model = x.finalModel
+    ? '<span class="cell-model" title="' + esc(x.finalModel) + '">' + esc(x.finalModel) + '</span>'
+    : '<span class="cell-model none">—</span>';
+  const att = x.attempts > 0
+    ? '<span class="att-cell"><span>' + x.attempts + '</span>' + (x.r429 ? '<span class="att-429" title="本次请求中发生 ' + x.r429 + ' 次上游 429 限流">' + x.r429 + '×429</span>' : '') + '</span>'
+    : '<span style="color:var(--muted)">0</span>';
+  const tok = (d.actual_tokens != null && d.actual_tokens !== '') ? Number(d.actual_tokens).toLocaleString('en-US') : '—';
+  const t = logFmtTs(d.ts);
+  return '<td class="cell-time" title="' + esc(logFmtTsFull(d.ts)) + '">' + esc(t) + '</td>'
+    + '<td class="cell-pool" title="' + esc(d.pool_name || '') + '">' + esc(d.pool_name || '—') + '</td>'
+    + '<td class="cell-caller" title="' + esc(d.caller || '') + '">' + esc(d.caller || '—') + '</td>'
+    + '<td><span class="st-cell">' + badge + reason + '</span></td>'
+    + '<td>' + model + '</td>'
+    + '<td class="r">' + att + '</td>'
+    + '<td class="r">' + esc(logFmtMs(x.latency)) + '</td>'
+    + '<td class="r">' + esc(tok) + '</td>'
+    + '<td class="r"><button class="row-toggle" data-id="' + d.id + '" aria-expanded="false" aria-label="展开选模链路" title="展开完整选模链路"></button></td>';
+}
+function logChainHtml(d) {
+  const x = d._x;
+  const items = x.steps.map(s => `
       <div class="log-step">
-        <span class="s-model">${esc(s.model)}</span>
+        <span class="s-model">${esc(s.model || '—')}</span>
         <span class="s-arrow">→</span>
         ${reasonChip(s.reason, s.detail)}
       </div>`).join('');
-  return `
-      <div class="log-head">
-        <span class="log-time">${t}</span>
-        ${d.caller ? `<span class="log-pool" style="color:var(--teal)">👤 ${esc(d.caller)}</span>` : ''}
-        <span class="log-pool">池 ${esc(d.pool_name)}</span>
-        ${d.requested ? `<span class="rsn rsn-neutral">指定 ${esc(d.requested)}</span>` : ''}
-        <span class="rsn rsn-neutral">估算 ${d.estimated_tokens} tok</span>
-          ${d.actual_tokens != null && d.actual_tokens !== '' ? `<span class="rsn rsn-ok">实际 ${d.actual_tokens} tok</span>` : ''}
-        <span class="log-selected ${ok ? 'ok' : 'fail'}">${ok ? '✓ ' + esc(d.selected) : '✕ 无可用接口'}</span>
-      </div>
-      <div class="log-steps">${steps || '<span class="hint">无候选</span>'}</div>`;
+  const head = `共 ${x.steps.length} 步 · 上游尝试 ${x.attempts} 次`
+    + (x.r429 ? ` · ${x.r429} 次 429` : '')
+    + (x.latency != null ? ` · 上游耗时 ${logFmtMs(x.latency)}` : '');
+  return `<div class="chain-head">${esc(head)}</div><div class="log-steps">${items || '<span class="hint">无候选</span>'}</div>`;
 }
 
 
 
+/* ── 聚合统计 + 表体渲染（请求级一行；按 id 复用节点，5s 轮询只改变化的那一行）── */
+const _logOpenIds = new Set();
+const _logRowMap = new Map();
+let _logRows = [];
+
+function logAggregate(rows) {
+  let ok = 0, n429 = 0, nfail = 0, tok = 0, latSum = 0, latN = 0, attSum = 0, stepSum = 0, withR429 = 0;
+  for (const d of rows) {
+    const x = d._x;
+    if (x.status === 'ok') ok++;
+    else if (x.status === '429') n429++;
+    else nfail++;
+    tok += Number(d.actual_tokens) || 0;
+    if (x.latency != null) { latSum += x.latency; latN++; }
+    attSum += x.attempts;
+    stepSum += x.steps.length;
+    if (x.r429 > 0) withR429++;
+  }
+  return { total: rows.length, ok, n429, nfail, tok, avgLat: latN ? latSum / latN : null,
+           latN, attSum, stepSum, withR429, noLat: rows.length - latN };
+}
+function logRenderKpi(rows) {
+  const k = logAggregate(rows);
+  const n = v => Number(v).toLocaleString('en-US');
+  const tile = (cls, label, value, title) =>
+    `<div class="kpi ${cls}" title="${esc(title)}"><div class="kpi-k">${esc(label)}</div><div class="kpi-v">${esc(value)}</div></div>`;
+  const kpiBox = document.getElementById('log-kpi');
+  kpiBox.setAttribute('aria-busy', 'false');
+  kpiBox.innerHTML =
+    tile('', '请求数', n(k.total), '当前筛选范围内的请求条数（= 成功 + 429 + 失败，每次上游请求过程记 1 条）。注意：decision_log 本身按池/调用方保留最近若干条，长时间窗不等于全量历史')
+    + tile('ok', '成功', n(k.ok), '最终状态 ok：已成功返回的请求数')
+    + tile('warn', '429', n(k.n429), '最终以 429 限流结束的请求数（中途限流但最终成功的另计在下方说明）')
+    + tile('err', '失败', n(k.nfail), '最终失败的请求数：超时 / 上游错误 / 池内无可用候选')
+    + tile('', '平均延迟', k.avgLat != null ? logFmtMs(k.avgLat) : '—', '当前筛选范围内，各次上游尝试耗时之和的均值（不含本地路由开销）')
+    + tile('', '总 token', fmtTok(k.tok), '当前筛选范围内上游实际回传的 token 合计');
+}
+function logRenderNote(rows) {
+  const k = logAggregate(rows);
+  const parts = [];
+  parts.push(`上游尝试合计 ${k.attSum.toLocaleString('en-US')} 次（均值 ${k.total ? (k.attSum / k.total).toFixed(1) : '0'} 次/请求）`);
+  parts.push(`决策步骤合计 ${k.stepSum.toLocaleString('en-US')} 步（含选模跳过步，均值 ${k.total ? (k.stepSum / k.total).toFixed(1) : '0'} 步/请求）`);
+  parts.push(`${k.withR429} 条请求触发过 429 重试`);
+  parts.push('延迟口径：各次上游尝试耗时之和，不含本地路由开销');
+  if (k.noLat > 0) parts.push(`${k.noLat} 条无耗时记录未计入均值`);
+  parts.push(`数据源 decision_log（本次拉取 ${rows.length} 条）`);
+  document.getElementById('log-note').textContent = parts.join(' · ');
+}
+function logEnsureChain(rec) {
+  if (rec.chain || !rec.data) return;
+  rec.chain = document.createElement('tr');
+  rec.chain.className = 'lchain';
+  rec.chain.innerHTML = '<td colspan="9"></td>';
+  rec.chain.querySelector('td').innerHTML = logChainHtml(rec.data);
+  if (rec.tr.parentNode) rec.tr.parentNode.insertBefore(rec.chain, rec.tr.nextSibling);
+}
+/* 空态：真空数据 vs 筛选无匹配——两者出路不同，后者必须能一键清掉筛选 */
+function logEmptyHtml() {
+  const pool = document.getElementById('log-pool-filter').value;
+  const raw = _logRows.length;
+  if (raw === 0) {
+    return `<div class="log-empty-t">${pool ? '「' + esc(pool) + '」池暂无调用记录' : '暂无调用记录'}</div>`
+      + `<div class="log-empty-d">${pool ? '该池最近保留的调用记录为空。可换一个池，或等有请求进来后再看。' : '发起一次请求后这里会显示每次请求的状态、最终模型、延迟与 token。'}</div>`
+      + `<div class="log-empty-a"><button class="btn btn-ghost btn-sm" onclick="loadDecisions()">刷新</button></div>`;
+  }
+  return `<div class="log-empty-t">当前筛选没有匹配的请求</div>`
+    + `<div class="log-empty-d">已拉取 ${raw} 条记录，但当前的状态 / 时间条件没有命中。</div>`
+    + `<div class="log-empty-a"><button class="btn btn-ghost btn-sm" onclick="clearLogFilters()">清除筛选</button></div>`;
+}
+function clearLogFilters() {
+  document.getElementById('log-status-filter').value = '';
+  document.getElementById('log-range-filter').value = '0';
+  document.getElementById('log-pool-filter').value = '';
+  loadDecisions();
+}
+function logRenderTable(rows) {
+  const body = document.getElementById('log-body');
+  if (!rows.length) {
+    body.innerHTML = '<tr><td colspan="9" class="log-empty">' + logEmptyHtml() + '</td></tr>';
+    _logRowMap.clear();
+    return;
+  }
+  const seen = new Set();
+  let cursor = body.firstChild;
+  for (const d of rows) {
+    const id = String(d.id);
+    seen.add(id);
+    let rec = _logRowMap.get(id);
+    if (!rec) {
+      rec = { tr: document.createElement('tr'), chain: null, key: '', data: null };
+      rec.tr.className = 'log-row';
+      rec.tr.dataset.id = id;
+      _logRowMap.set(id, rec);
+    }
+    rec.data = d;
+    const cells = logRowCells(d);
+    const key = cells + '#' + d._x.steps.length;
+    if (rec.key !== key) {
+      rec.key = key;
+      rec.tr.innerHTML = cells;
+      if (rec.chain) rec.chain.querySelector('td').innerHTML = logChainHtml(d);
+    }
+    const open = _logOpenIds.has(id);
+    if (open) logEnsureChain(rec);
+    if (rec.tr !== cursor) body.insertBefore(rec.tr, cursor);
+    cursor = rec.tr.nextSibling;
+    if (rec.chain) {
+      if (rec.chain !== cursor) body.insertBefore(rec.chain, cursor);
+      cursor = rec.chain.nextSibling;
+    }
+    rec.tr.classList.toggle('open', open);
+    if (rec.chain) rec.chain.classList.toggle('show', open);
+    const btn = rec.tr.querySelector('.row-toggle');
+    if (btn) {
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.title = open ? '收起选模链路' : '展开完整选模链路';
+    }
+  }
+  while (cursor) { const nx = cursor.nextSibling; body.removeChild(cursor); cursor = nx; }
+  for (const id of Array.from(_logRowMap.keys())) if (!seen.has(id)) _logRowMap.delete(id);
+}
+/* 筛选：池走后端（池内可取满 500 条），状态与时间范围在本地做（口径与统计一致） */
+function logApplyFilters() {
+  const st = document.getElementById('log-status-filter').value;
+  const rg = Number(document.getElementById('log-range-filter').value) || 0;
+  const cut = rg ? (Date.now() / 1000) - rg : 0;
+  const out = [];
+  for (const d of _logRows) {
+    if (st && d._x.status !== st) continue;
+    if (cut && d.ts < cut) continue;
+    out.push(d);
+  }
+  return out;
+}
+function renderLogTable() {
+  const rows = logApplyFilters();
+  logRenderKpi(rows);
+  logRenderNote(rows);
+  logRenderTable(rows);
+}
+/* 整行可点展开（▸ 太小、藏在最右列，可发现性差）；行尾按钮仍是键盘可达的 a11y 锚点。
+   在行内拖选文本不算点击，不误触展开。 */
+function logToggleRow(id, rec) {
+  const open = !rec.tr.classList.contains('open');
+  if (open) logEnsureChain(rec);
+  rec.tr.classList.toggle('open', open);
+  if (rec.chain) rec.chain.classList.toggle('show', open);
+  const btn = rec.tr.querySelector('.row-toggle');
+  if (btn) {
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.title = open ? '收起选模链路' : '展开完整选模链路';
+  }
+  if (open) _logOpenIds.add(id); else _logOpenIds.delete(id);
+}
+document.getElementById('log-body').addEventListener('click', e => {
+  const btn = e.target.closest('.row-toggle');
+  const row = e.target.closest('tr.log-row');
+  if (!btn && !row) return;
+  const sel = window.getSelection && window.getSelection();
+  if (sel && String(sel).trim() && row && sel.anchorNode && row.contains(sel.anchorNode)) return;
+  const id = (btn && btn.dataset.id) || (row && row.dataset.id);
+  if (!id) return;
+  const rec = _logRowMap.get(id);
+  if (!rec) return;
+  logToggleRow(id, rec);
+});
+
 async function loadDecisions() {
   const seq = ++_logLoadSeq;
   const poolFilter = document.getElementById('log-pool-filter').value;
-  const url = '/admin/decisions?limit=100' + (poolFilter ? '&pool=' + encodeURIComponent(poolFilter) : '');
+  const url = '/admin/decisions?limit=500' + (poolFilter ? '&pool=' + encodeURIComponent(poolFilter) : '');
   const data = await api(url);
   if (seq !== _logLoadSeq) return;   // 旧筛选的晚到响应：直接丢弃，不覆盖当前视图
-  const el = document.getElementById('log-list');
   if (!data) {
-    el.querySelector('.spinner')?.remove();
-    if (!el.children.length) el.innerHTML = '<div class="hint">加载失败，等待自动重试…</div>';
+    const kpi = document.getElementById('log-kpi');
+    if (kpi.querySelector('.kpi.sk')) kpi.innerHTML = '<div class="hint" style="grid-column:1/-1">加载失败，等待自动重试…</div>';
     return;
   }
-  if (!data.decisions.length) { el.innerHTML = '<div class="hint">暂无调用记录。发起一次对话后这里会显示选模过程与切换依据。</div>'; return; }
-  // 增量刷新：按决策 id 复用既有卡片（不闪屏）；新记录顶部插入并播一次入场动画；
-  // actual_tokens 回填等变化时就地更新；掉出列表的旧卡片移除
-  el.querySelector('.spinner')?.remove();     // 首次增量渲染也清除初始转圈
-  const firstLoad = !el.querySelector('.log-card');
-  const prev = {};
-  [...el.querySelectorAll('.log-card')].forEach(n => { if (n.dataset.decisionId) prev[n.dataset.decisionId] = n; });
-  const fresh = [];
-  const seen = new Set();
-  data.decisions.forEach(d => {
-    const key = String(d.id);
-    seen.add(key);
-    const inner = decisionInner(d);
-    const node = prev[key];
-    if (!node) {
-      const tmp = document.createElement('div');
-      // 首屏渲染全部静止（animation:none 覆盖 .log-card 基础动画），只有增量到达的新记录才播插入动画
-      const anim = firstLoad ? 'none' : 'logIn 340ms var(--ease-out) backwards, logFlash 1.8s ease-out backwards';
-      tmp.innerHTML = `<div class="log-card" data-decision-id="${key}" style="animation:${anim}">${inner}</div>`;
-      fresh.push(tmp.firstElementChild);
-      return;
-    }
-    if (node.dataset.sig !== String(d.actual_tokens ?? '')) {
-      node.dataset.sig = String(d.actual_tokens ?? '');
-      node.innerHTML = inner;
-    }
-    delete prev[key];
-  });
-  Object.values(prev).forEach(n => n.remove());
-  if (fresh.length) {
-    // #40：新进入列表的卡片未必比 DOM 既有卡片新（池筛选切换后，先前被滤掉的老记录首次
-    // 回到列表）——整块盲插顶部会造成"时间倒挂"；改为插到第一张 id 更小的卡片前，列表恒按记录时间倒序
-    fresh.forEach(c => {
-      const after = [...el.querySelectorAll('.log-card')].find(n => Number(n.dataset.decisionId || 0) < Number(c.dataset.decisionId));
-      el.insertBefore(c, after || null);
-    });
-  }
+  const raw = data.decisions || [];
+  _logRows = raw.map(d => { d._x = logDerive(d); return d; });
+  renderLogTable();
 }
 
 /* ⓘ 即时气泡：原生 title 有约 1 秒系统延迟，改为全局浮层（跟随鼠标显示在其右下角，触屏点按切换） */
@@ -4949,7 +5247,7 @@ refreshHrStatsBtn();   // #50 统计页节省统计入口显隐（一次请求�
     queued = true;
     requestAnimationFrame(function () {
       queued = false;
-      var t = last.target && last.target.closest && (last.target.closest('.pool-item') || last.target.closest('.model-row') || last.target.closest('.stat-card') || last.target.closest('.log-card') || last.target.closest('.card'));
+      var t = last.target && last.target.closest && (last.target.closest('.pool-item') || last.target.closest('.model-row') || last.target.closest('.stat-card') || last.target.closest('.card'));
       if (!t) return;
       var r = t.getBoundingClientRect();
       t.style.setProperty('--mx', (last.clientX - r.left) + 'px');

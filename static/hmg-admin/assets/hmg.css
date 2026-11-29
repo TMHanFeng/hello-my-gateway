@@ -506,13 +506,15 @@ textarea.inp { resize: vertical; min-height: 64px; }
 
 /* ── 6. 卡片 / 徽章 / 布局工具 ─────────────────────────────── */
 /* 卡片 = surface-1 + hairline + 顶边高光 + 落地影；hover 浮起（-2px）+ 阴影绽放 + 顶部辉光发丝线。
-   大容器（供应商卡/log 卡）只做描边+辉光，不位移（整卡大片位移晃眼）；小卡片全套浮起。 */
-.card, .stat-card, .pc-card, .log-card {
+   大容器（供应商卡）只做描边+辉光，不位移（整卡大片位移晃眼）；小卡片全套浮起。
+   v2.17.30：调用记录页从「选模决策卡片」改为「请求级统计表」，.log-card 族在 hmg-admin 已无使用者，
+   随之清零（/admin 旧面板的 .log-card 是 index.html 自带样式，不在此处，不受影响）。 */
+.card, .stat-card, .pc-card {
   position: relative;
   transition: background-color var(--t2) var(--ease-out), border-color var(--t2) var(--ease-out),
               box-shadow var(--t2) var(--ease-out), transform var(--t2) var(--ease-out);
 }
-.card::before, .stat-card::before, .pc-card::before, .log-card::before {
+.card::before, .stat-card::before, .pc-card::before {
   content: ""; position: absolute; inset: 0 0 auto 0; height: 1px; z-index: 1;
   border-radius: var(--r-lg) var(--r-lg) 0 0; pointer-events: none;
   background: var(--sheen); opacity: 0; transition: opacity var(--t2) ease;
@@ -547,8 +549,8 @@ textarea.inp { resize: vertical; min-height: 64px; }
     background: var(--card-glass-hover); border-color: var(--hairline-strong);
     transform: translateY(-2px); box-shadow: var(--edge), var(--shadow-hover);
   }
-  .provider-card:hover, .log-card:hover { border-color: var(--hairline-strong); }
-  .card:hover::before, .stat-card:hover::before, .pc-card:hover::before, .log-card:hover::before { opacity: 1; }
+  .provider-card:hover { border-color: var(--hairline-strong); }
+  .card:hover::before, .stat-card:hover::before, .pc-card:hover::before { opacity: 1; }
 }
 
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }   /* min(…,100%) 窄屏防轨道顶爆（v2.17.18） */
@@ -1079,7 +1081,7 @@ body::after {
   .mask { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--overlay); }
   #hmg-drawermask { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--overlay); }
   /* v2.17.30：卡片同样降级为实心 surface-1（减透明 = 材质变实心） */
-  .card, .stat-card, .pc-card, .log-card {
+  .card, .stat-card, .pc-card {
     background: var(--surface-1);
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
