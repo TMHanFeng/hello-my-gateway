@@ -33,14 +33,32 @@
    500 行规模下实测玻璃不比实心慢（见工单 §28.4），故采用玻璃。
    表头吸顶用不透明 surface-1：半透明表头会让下方内容透出来，读不下去。 */
 .log-tbl-wrap {
-  border: 1px solid var(--hairline); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--edge), var(--shadow-card);
+  border: 1px solid var(--hairline); border-radius: var(--r-lg); box-shadow: var(--edge), var(--shadow-card);
   background: var(--card-glass);
   -webkit-backdrop-filter: blur(var(--card-glass-blur-dense)) saturate(var(--card-glass-sat));
   backdrop-filter: blur(var(--card-glass-blur-dense)) saturate(var(--card-glass-sat));
+  /* 横滑必须真的能滑：原来这里用的是「隐藏溢出」，它把表格裁在容器里，
+     **手指划不动**（隐藏溢出只禁止用户滚动，仍可被脚本 scrollLeft 改动，
+     所以「脚本能滚」不能证明「人能滑」，必须用真触摸事件测）。
+     表格 min-width 1000px > 手机 390px，手机必然要横滚才看得全。
+     overflow-x:auto + overflow-y:hidden：横滑交给容器，竖向手势照常滚页面
+     （实测竖向页面滚动 Δ265px 未被吞）。border-radius 的圆角裁切照旧生效。 */
+  overflow-x: auto; overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;   /* 横滑到头不带着页面一起跑 */
 }
 .log-tbl { min-width: 1000px; }
+/* ── 9. 首列吸附（手机横滑时的「时间锚点」） ──
+   第 8 条讲的是**纵向**的表头吸顶与横滚互斥；首列吸附是**横向**的，
+   与表头的纵向吸顶互不干扰，可以同时成立。
+   吸附列必须用不透明底（--surface-1）：表体行是半透明玻璃，
+   若吸附列也透明，从右边横滑过去的内容会直接透出来叠在时间上。 */
+.log-tbl thead th:first-child,
+.log-tbl tbody td:first-child { position: sticky; left: 0; background: var(--surface-1); }
+.log-tbl thead th:first-child { z-index: 3; }                    /* 高于普通表头(2)与吸附行(1) */
+.log-tbl tbody td:first-child { z-index: 1; box-shadow: 1px 0 0 var(--hairline); }
 /* ── 8. 表头（手机版「标题压行」的坑，写在这里防止被改回去） ──
-   表容器自身是滚动容器（overflow:hidden + 表格 min-width:1000px，手机必须横滚），
+   表容器自身是滚动容器（overflow-x:auto + 表格 min-width:1000px，手机必须横滚），
    于是 position:sticky 的参照系是**容器**而不是视口——
    给 top 留任何非 0 偏移（原先为避开 52px 顶栏写了 top:52px），
    表头会被顶下 52px，直接压在首行数据上（实测纵向重叠 25.5px ≈ 半行，
@@ -73,6 +91,10 @@ tr.log-chain.show { display: table-row; }
 tr.log-chain > td { background: var(--surface-2); padding: 10px 14px 12px; }
 .chain-head { font-size: 11.5px; color: var(--ink-subtle); margin-bottom: 6px; }
 .log-note { font-size: 11.5px; color: var(--ink-subtle); margin-top: 8px; line-height: 1.7; }
+/* ── 11. 手机端横滑提示 ──
+   手机上的滚动条是覆盖式的（看不见），用户不知道右边还有列。
+   桌面端有可见的横向滚动条（全局 ::-webkit-scrollbar 样式），所以只在手机显示。 */
+.log-hint { display: none; font-size: 11.5px; color: var(--ink-subtle); margin-top: 8px; line-height: 1.6; }
 
 /* ── 3. 展开的选模链路（沿用 v2.17.30 的步骤行样式） ── */
 .log-steps { display: flex; flex-direction: column; gap: 3px; border-top: 1px solid var(--hairline); padding-top: 8px; }
@@ -116,6 +138,24 @@ tr.log-chain > td { background: var(--surface-2); padding: 10px 14px 12px; }
   .kpi-v { font-size: 18px; }
   /* 表头偏移在手机端同样恒为 0（见上方第 8 条）：这里曾写 top:52px 让位顶栏，
      结果表头被顶下 52px 压住首行（手机版「标题重合半行」的根因）。 */
+
+  /* ── 10. 手机端精简列 ──
+     390px 视口下容器只有 364px，9 列铺开是 1000px，藏起来 636px（视口宽的 175%），
+     「时间+池」之后第三列「调用方」就被切掉半截——用户只能看到前三列。
+     手机端做两件事把要滑的距离压下来：
+       ① 藏「调用方」——本地几乎恒为「管理员」，真要看点开行里有（见链路行补的 meta）。
+       ② 「路径」列收成只剩 ▸ 按钮（表头字样不显示，但文字仍留在无障碍树里）。
+     同时给长文本封顶（否则 min-width 放开后，长模型名会把表撑得比 1000px 还宽）。 */
+  .log-tbl thead th:nth-child(3), .log-tbl tbody td:nth-child(3) { display: none; }
+  .log-tbl thead th:nth-child(9) { font-size: 0; padding-left: 0; padding-right: 0; }
+  .log-tbl tbody td:nth-child(9) { padding-left: 1px; padding-right: 1px; }
+  .log-tbl { min-width: 0; }
+  .log-tbl tbody td { padding: 7px 8px; }
+  .cell-model { max-width: 120px; }
+  .cell-pool { max-width: 84px; }
+  .st-reason { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+  /* 手机上的横滑提示（桌面有可见滚动条，不需要） */
+  .log-hint { display: block; }
 }
 </style>
 </head>
@@ -146,6 +186,7 @@ tr.log-chain > td { background: var(--surface-2); padding: 10px 14px 12px; }
     </div>
   </div>
   <div class="kpi-row" id="log-kpi" aria-busy="true"><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div></div>
+  <p class="log-hint">← 左右滑动查看全部列 ·「时间」列已固定在左侧</p>
   <div class="tbl-wrap log-tbl-wrap" id="log-tbl-wrap">
     <table class="tbl log-tbl">
       <thead>
@@ -445,7 +486,11 @@ function chainHtml(d) {
       </div>`).join("");
   const head = `共 ${x.stepsLen} 步 · 上游尝试 ${x.attempts} 次`
     + (x.r429 ? ` · ${x.r429} 次 429` : "")
-    + (x.latency != null ? ` · 上游耗时 ${fmtMs(x.latency)}` : "");
+    + (x.latency != null ? ` · 上游耗时 ${fmtMs(x.latency)}` : "")
+    /* 手机端藏了「调用方」列，完整时间也只在 title 里（手机上 title 不可靠），
+       两者都在展开行里补回来——手机端因此不丢任何字段。 */
+    + (d.caller ? ` · 调用方 ${d.caller}` : "")
+    + ` · ${fmtTsFull(d.ts)}`;
   return `<div class="chain-head">${esc(head)}</div><div class="log-steps">${items || '<span class="hint">无候选</span>'}</div>`;
 }
 
@@ -615,7 +660,14 @@ async function loadDecisions() {
    在行内拖选文本不算点击，不误触展开。 */
 function toggleRow(id, rec) {
   const open = !rec.tr.classList.contains("open");
-  if (open) ensureChain(rec);
+  if (open) {
+    ensureChain(rec);
+    /* 展开时把表格横滑位置归零：链路行是 colspan=9 的整宽单元格，
+       横向滚过去时它的开头会滑到吸附的「时间」列底下（实测起点 -241px，
+       只剩最后一个字露在外面）。归零后链路从头读。 */
+    const wrap = document.getElementById("log-tbl-wrap");
+    if (wrap) wrap.scrollLeft = 0;
+  }
   rec.tr.classList.toggle("open", open);
   if (rec.chain) rec.chain.classList.toggle("show", open);
   const btn = rec.tr.querySelector(".row-toggle");

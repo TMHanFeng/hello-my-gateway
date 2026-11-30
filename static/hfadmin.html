@@ -547,9 +547,15 @@ select { max-width: 100%; }
 .kpi.ok .kpi-v { color: #1b7a3d; }
 .kpi.warn .kpi-v { color: #a04a00; }
 .kpi.err .kpi-v { color: #d70015; }
-.ltbl-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); box-shadow: var(--shadow-card); }
+.ltbl-wrap { overflow-x: auto; overflow-y: hidden; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); box-shadow: var(--shadow-card);
+  -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 table.ltbl { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 1000px; }
 .ltbl th { text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; position: sticky; top: 0; background: var(--panel); z-index: 2; }
+/* 首列吸附（手机横滑的时间锚点）：与新面板同款。
+   吸附列必须不透明底，否则横滑过去的内容会从底下透出来叠在时间上。 */
+.ltbl th:first-child, .ltbl td:first-child { position: sticky; left: 0; background: var(--panel); }
+.ltbl th:first-child { z-index: 3; }
+.ltbl td:first-child { z-index: 1; box-shadow: 1px 0 0 var(--line); }
 .ltbl td { padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .ltbl tbody tr:last-child td { border-bottom: none; }
 .ltbl tbody tr { transition: background-color 160ms var(--ease-out); }
@@ -578,6 +584,8 @@ tr.lchain.show { display: table-row; }
 tr.lchain > td { background: rgba(120, 120, 128, .07); padding: 10px 14px 12px; }
 .chain-head { font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
 .log-note { font-size: 11.5px; color: var(--muted); margin-top: 8px; line-height: 1.7; }
+/* 手机端横滑提示（桌面有可见横向滚动条，不需要） */
+.log-hint { display: none; font-size: 11.5px; color: var(--muted); margin-top: 8px; line-height: 1.6; }
 
 /* 首屏 KPI 骨架（结构化占位，复用本面板既有 .skeleton 微光；仅首载，轮询不重放） */
 .kpi.sk { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: 7px; }
@@ -751,6 +759,20 @@ tr.lchain > td { background: rgba(120, 120, 128, .07); padding: 10px 14px 12px; 
   .modal-actions { flex-wrap: wrap; bottom: -18px; margin: 16px -15px -18px; padding: 12px 15px 16px; border-radius: 0 0 14px 14px; }
   .modal-actions .btn { flex: 1 1 calc(50% - 8px); min-height: 42px; }
   .opt-grid { grid-template-columns: 1fr; }
+  /* 调用记录表：手机端精简列（与新面板同款）。
+     390px 视口下容器只有 364px，9 列铺开是 1000px，藏起来 636px（视口宽的 175%），
+     第三列「调用方」就被切掉半截——用户只能看到前三列。
+     ① 藏「调用方」（真要看点开行里有）；②「路径」列收成只剩 ▸ 按钮。
+     同时给长文本封顶，避免放开 min-width 后被长模型名撑爆。 */
+  .ltbl thead th:nth-child(3), .ltbl tbody td:nth-child(3) { display: none; }
+  .ltbl thead th:nth-child(9) { font-size: 0; padding-left: 0; padding-right: 0; }
+  .ltbl tbody td:nth-child(9) { padding-left: 1px; padding-right: 1px; }
+  table.ltbl { min-width: 0; }
+  .ltbl td { padding: 7px 8px; }
+  .ltbl .cell-model { max-width: 120px; }
+  .ltbl .cell-pool { max-width: 84px; }
+  .st-reason { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+  .log-hint { display: block; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
@@ -1001,6 +1023,7 @@ tr.lchain > td { background: rgba(120, 120, 128, .07); padding: 10px 14px 12px; 
       </div>
     </div>
     <div class="kpi-row" id="log-kpi" aria-busy="true"><div class="kpi sk"><i class="skeleton"></i><i class="skeleton v"></i></div><div class="kpi sk"><i class="skeleton"></i><i class="skeleton v"></i></div><div class="kpi sk"><i class="skeleton"></i><i class="skeleton v"></i></div><div class="kpi sk"><i class="skeleton"></i><i class="skeleton v"></i></div><div class="kpi sk"><i class="skeleton"></i><i class="skeleton v"></i></div><div class="kpi sk"><i class="skeleton"></i><i class="skeleton v"></i></div></div>
+    <p class="log-hint">← 左右滑动查看全部列 ·「时间」列已固定在左侧</p>
     <div class="ltbl-wrap">
       <table class="ltbl">
         <thead>
@@ -4143,7 +4166,11 @@ function logChainHtml(d) {
       </div>`).join('');
   const head = `共 ${x.steps.length} 步 · 上游尝试 ${x.attempts} 次`
     + (x.r429 ? ` · ${x.r429} 次 429` : '')
-    + (x.latency != null ? ` · 上游耗时 ${logFmtMs(x.latency)}` : '');
+    + (x.latency != null ? ` · 上游耗时 ${logFmtMs(x.latency)}` : '')
+    /* 手机端藏了「调用方」列，完整时间也只在 title 里（手机上 title 不可靠），
+       两者都在展开行里补回来——手机端因此不丢任何字段。 */
+    + (d.caller ? ` · 调用方 ${d.caller}` : '')
+    + ` · ${logFmtTsFull(d.ts)}`;
   return `<div class="chain-head">${esc(head)}</div><div class="log-steps">${items || '<span class="hint">无候选</span>'}</div>`;
 }
 
@@ -4292,7 +4319,13 @@ function renderLogTable() {
    在行内拖选文本不算点击，不误触展开。 */
 function logToggleRow(id, rec) {
   const open = !rec.tr.classList.contains('open');
-  if (open) logEnsureChain(rec);
+  if (open) {
+    logEnsureChain(rec);
+    /* 展开时把表格横滑位置归零：链路行是 colspan=9 的整宽单元格，
+       横向滚过去时它的开头会滑到吸附的「时间」列底下。归零后链路从头读。 */
+    const wrap = document.querySelector('.ltbl-wrap');
+    if (wrap) wrap.scrollLeft = 0;
+  }
   rec.tr.classList.toggle('open', open);
   if (rec.chain) rec.chain.classList.toggle('show', open);
   const btn = rec.tr.querySelector('.row-toggle');

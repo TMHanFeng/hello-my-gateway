@@ -3120,7 +3120,7 @@ def main():
 
         # T44l：手机版「表头压首行」（标题重合半行）的修复锚点
         check("T44l 手机版表头不压行(偏移恒0/横滚保留/踩坑说明在位)",
-              # ① 表头偏移恒为 0：容器自身是滚动容器（overflow:hidden + min-width:1000px），
+              # ① 表头偏移恒为 0：容器自身是滚动容器（overflow-x:auto + min-width:1000px），
               #    sticky 的参照系是容器不是视口，任何非 0 偏移都会把表头顶进首行
               ('.log-tbl thead th { position: sticky; top: 0;' in _logs_html)
               and ('top: 52px' not in _logs_html)
@@ -3132,6 +3132,52 @@ def main():
               # ④ 旧面板同款口径：表头偏移也是 0，且没有引入非 0 偏移
               and ('top: 52px' not in _hf_html)
               and ('position: sticky; top: 0;' in _hf_html),
+              None)
+
+        # ── v2.17.32：手机版「只能看到前三列 / 滑不动」的修复锚点 ──
+        # 教训（写进锚点注释）：上一轮判「横滚保留」用的是**程序化 scrollLeft**，
+        # 而 overflow:hidden 的盒子**仍可被脚本 scrollLeft 改动**，所以那条是假阳性——
+        # 真机手指划不动。判「能滑」必须用真触摸事件（CDP Input.dispatchTouchEvent）。
+        check("T45 手机版调用记录可横滑(真能滑/首列吸附/精简列/不丢字段)",
+              # ① 表容器必须真能横滑：overflow-x:auto，且不能回到 overflow:hidden
+              #    （hidden 只禁用户滚动，不禁脚本 scrollLeft —— 就是它骗了上一轮）
+              ('overflow-x: auto; overflow-y: hidden;' in _logs_html)
+              and (not re.search(r"\.log-tbl-wrap\s*\{[^}]*overflow:\s*hidden", _logs_html))
+              and ('-webkit-overflow-scrolling: touch;' in _logs_html)
+              and ('overscroll-behavior-x: contain;' in _logs_html)
+              and ('.ltbl-wrap { overflow-x: auto; overflow-y: hidden;' in _hf_html)
+              and ('-webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;' in _hf_html)
+              # ② 首列吸附：横向 sticky + 不透明底（透明底会让滑过去的内容透出来）
+              and ('.log-tbl thead th:first-child,' in _logs_html)
+              and ('.log-tbl tbody td:first-child { position: sticky; left: 0; background: var(--surface-1); }' in _logs_html)
+              and ('.ltbl th:first-child, .ltbl td:first-child { position: sticky; left: 0; background: var(--panel); }' in _hf_html)
+              # ③ 手机端精简列：藏「调用方」、放开最小宽、给长文本封顶（都在手机断点里）
+              and ('@media (max-width: 767px)' in _logs_html)
+              and ('.log-tbl thead th:nth-child(3), .log-tbl tbody td:nth-child(3) { display: none; }' in _logs_html)
+              and ('.log-tbl { min-width: 0; }' in _logs_html)
+              and ('.cell-model { max-width: 120px; }' in _logs_html)
+              and (re.search(r"@media \(max-width: 767px\)[\s\S]*?\.log-tbl \{ min-width: 0; \}", _logs_html))
+              and ('@media (max-width: 760px)' in _hf_html)
+              and ('.ltbl thead th:nth-child(3), .ltbl tbody td:nth-child(3) { display: none; }' in _hf_html)
+              and ('table.ltbl { min-width: 0; }' in _hf_html)
+              and ('.ltbl .cell-model { max-width: 120px; }' in _hf_html)
+              and (re.search(r"@media \(max-width: 760px\)[\s\S]*?table\.ltbl \{ min-width: 0; \}", _hf_html))
+              # ④ 横滑提示：默认不显示，只在手机断点显示；两面板都要有这行元素
+              and ('.log-hint { display: none;' in _logs_html)
+              and ('.log-hint { display: block; }' in _logs_html)
+              and ('<p class="log-hint">' in _logs_html)
+              and ('.log-hint { display: none;' in _hf_html)
+              and ('.log-hint { display: block; }' in _hf_html)
+              and ('<p class="log-hint">' in _hf_html)
+              # ⑤ 展开链路时横滑归零：链路行是 colspan=9 整宽单元格，
+              #    横滑后它的开头会滑到吸附的「时间」列底下（实测起点 -241px）
+              and ('wrap.scrollLeft = 0' in _logs_html)
+              and ('wrap.scrollLeft = 0' in _hf_html)
+              # ⑥ 手机端不丢字段：藏掉的「调用方」与完整时间在展开行里补回
+              and ('调用方 ${d.caller}' in _logs_html)
+              and ('调用方 ${d.caller}' in _hf_html)
+              and ('fmtTsFull(d.ts)' in _logs_html)
+              and ('logFmtTsFull(d.ts)' in _hf_html),
               None)
 
     finally:
