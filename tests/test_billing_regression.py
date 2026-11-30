@@ -3118,6 +3118,22 @@ def main():
               and ("window.getSelection" in _hf_html),
               None)
 
+        # T44l：手机版「表头压首行」（标题重合半行）的修复锚点
+        check("T44l 手机版表头不压行(偏移恒0/横滚保留/踩坑说明在位)",
+              # ① 表头偏移恒为 0：容器自身是滚动容器（overflow:hidden + min-width:1000px），
+              #    sticky 的参照系是容器不是视口，任何非 0 偏移都会把表头顶进首行
+              ('.log-tbl thead th { position: sticky; top: 0;' in _logs_html)
+              and ('top: 52px' not in _logs_html)
+              # ② 手机端必须能横滚（表格 min-width 1000px > 手机 390px）
+              and ('.log-tbl { min-width: 1000px; }' in _logs_html)
+              # ③ 踩坑说明留在代码里——防止后人「好心」改回 top:52px 让位顶栏
+              and ('sticky 的参照系是**容器**而不是视口' in _logs_html)
+              and ('表头被顶下 52px' in _logs_html)
+              # ④ 旧面板同款口径：表头偏移也是 0，且没有引入非 0 偏移
+              and ('top: 52px' not in _hf_html)
+              and ('position: sticky; top: 0;' in _hf_html),
+              None)
+
     finally:
         try:
             deep_clean()

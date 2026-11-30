@@ -39,6 +39,15 @@
   backdrop-filter: blur(var(--card-glass-blur-dense)) saturate(var(--card-glass-sat));
 }
 .log-tbl { min-width: 1000px; }
+/* ── 8. 表头（手机版「标题压行」的坑，写在这里防止被改回去） ──
+   表容器自身是滚动容器（overflow:hidden + 表格 min-width:1000px，手机必须横滚），
+   于是 position:sticky 的参照系是**容器**而不是视口——
+   给 top 留任何非 0 偏移（原先为避开 52px 顶栏写了 top:52px），
+   表头会被顶下 52px，直接压在首行数据上（实测纵向重叠 25.5px ≈ 半行，
+   首行内容还会从表头右侧漏出鬼影）。
+   结论：横向可滚的表 + 视口吸顶表头在技术上互斥——要么表头随表一起滚，
+   要么整张表改成「面板内滚动」的新交互。故此处偏移恒为 0：
+   表头随表格滚动，不与数据行争位。 */
 .log-tbl thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-1); }
 .log-tbl tbody td { padding: 7px 12px; }
 .log-tbl tbody tr.log-row { transition: background-color var(--t1) ease; }
@@ -105,7 +114,8 @@ tr.log-chain > td { background: var(--surface-2); padding: 10px 14px 12px; }
 @media (max-width: 767px) {
   .kpi-row { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
   .kpi-v { font-size: 18px; }
-  .log-tbl thead th { top: 52px; }   /* 移动端顶栏 sticky 高 52px，表头让位 */
+  /* 表头偏移在手机端同样恒为 0（见上方第 8 条）：这里曾写 top:52px 让位顶栏，
+     结果表头被顶下 52px 压住首行（手机版「标题重合半行」的根因）。 */
 }
 </style>
 </head>
