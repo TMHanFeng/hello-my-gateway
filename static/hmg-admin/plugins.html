@@ -7,6 +7,11 @@
 <script>
 /* 主题引导：渲染前定 data-theme，防闪白（跟随系统 → localStorage 手动值优先） */
 (function(){try{var t=localStorage.getItem('hmg_theme');if(t!=='light'&&t!=='dark')t=window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();
+/* v2.17.33（§31）入场动效开关：同一标签页内第二次及以后进入面板，不播入场动画。
+   切页是一次重渲，每次都重播 = 每切一次整页淡入一次 = 强烈「重新刷新」感（§31.1）。
+   sessionStorage 按标签页隔离：新标签页仍是首次进入，仍播 §7.1 的入场。
+   必须在渲染前定属性，否则首帧会先播动画再被抹掉（闪一下）。 */
+(function(){try{if(sessionStorage.getItem('hmg_panel_seen'))document.documentElement.setAttribute('data-entrance','off');sessionStorage.setItem('hmg_panel_seen','1');}catch(e){}})();
 </script>
 <link rel="stylesheet" href="/hmg-admin/assets/hmg.css?v=__GATEWAY_VERSION__">
 <style>
@@ -68,7 +73,7 @@ pre.codeblock { background: var(--surface-2); border: 1px solid var(--hairline);
 <div id="hmg-drawermask"></div>
 <main class="hmg-main">
   <div class="page-head">
-    <h1>插件中心</h1><span class="sub">网关选配功能以插件形式热插拔：启用 / 停用 / 改配置即时生效（无需重启）；未启用的插件完全旁路</span><span class="sp"></span>
+    <h1>插件中心</h1><span class="sub" title="网关选配功能以插件形式热插拔：启用 / 停用 / 改配置即时生效（无需重启）；未启用的插件完全旁路">网关选配功能以插件形式热插拔，启用 / 停用 / 改配置即时生效</span><span class="sp"></span>
     <div class="toolbar">
       <button class="btn btn-secondary btn-sm" data-icon="refresh" onclick="scanPlugins()">扫描新插件</button>
       <button class="btn btn-ghost btn-sm" onclick="pcOpenHowto()">自定义插件指南</button>

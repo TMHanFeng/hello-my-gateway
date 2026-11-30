@@ -358,12 +358,45 @@ html.theming, html.theming * { transition: background-color .2s ease, color .2s 
    视口一旦宽于该值右侧就只剩背景——1920 屏实测内容右缘 1460px、右侧 420px 空白
    （≈1/5），用户报「全屏时右 1/5 有背景但组件不展示」。模型池/供应商这类整宽表格式
    内容本就吃宽度（组内单列卡 + 池条目多列并排），1492 的上限没有任何收益，直接铺满。 */
-.hmg-main { margin-left: 0; padding: 28px 32px 56px 244px; animation: hmgIn .3s var(--ease-out) both; }
-.page-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
-.page-head h1 { font-size: 20px; letter-spacing: -.3px; }
-.page-head .sub { color: var(--ink-subtle); font-size: 13px; }
-.page-head .sp { flex: 1; }
+/* ── v2.17.33（§31）页头单行化：六页页头高度必须一致 ──────────────────
+   病灶（实测 §31.2）：六页 .page-head 高度（CSS px）= 模型池 80 / 调用记录 39 /
+   用量统计 38 / 模型管理 32 / API 密钥 32 / 插件中心 30。
+   模型池页副标题 60+ 字占满整行还溢出，把工具栏挤到第二行，页头比其他页高 50px。
+   后果：切页时「内容起始位置」逐页跳动 → 整页重排观感 = 重新刷新感。
+   修法：标题 + 副标题(单行省略，title 保全量) + 弹性空隙 + 工具栏，桌面端一律单行；
+   副标题过长不再换行而是省略号（§15 既有解法：单行截断 + title 保全量）。 */
+.hmg-main { margin-left: 0; padding: 28px 32px 56px 244px; }
+/* 整块主区不再做入场淡入：§7.1 的入场只归「内容卡片」。
+   主区整块 opacity 0→1 会让页头与背景一起「洗白」一次——切页时颜色跳变的直接来源。 */
+.page-head { display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; margin-bottom: 18px; }
+.page-head h1 { font-size: 20px; letter-spacing: -.3px; flex: none; white-space: nowrap; }
+.page-head .sub {
+  color: var(--ink-subtle); font-size: 13px;
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.page-head .sp { flex: 1 1 auto; min-width: 12px; }
 .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* ── 工具栏按钮统一到 27px 紧凑档（§14 基线：跨页按钮 27px 是 .btn-sm 刻意档）──
+   实测（§31.2）：六页页头按钮实测 5 种形态——模型池/用量统计左侧是 pill 分段控件 34px，
+   模型管理/模型池/API 密钥的按钮是 32px 大档，用量统计/调用记录/插件中心是 27px 小档。
+   同一工具条里大小混排 → 视觉不齐 = 「六个界面风格不统一」的观感来源。
+   单源规则统一，不必逐页改标记（§14 教训：改样式必须枚举全页容器逐个核对，单源更安全）。
+   主 CTA 仍是唯一实心紫（§17 约定），只降尺寸不降权重。 */
+.page-head .toolbar .btn { height: 27px; padding: 0 11px; font-size: 13px; border-radius: var(--r-sm); }
+/* 分段控件与按钮同高（27px）才能在一行里对齐基线 */
+.page-head .toolbar .seg { padding: 2px; }
+.page-head .toolbar .seg button { min-height: 21px; padding: 0 11px; font-size: 13px; }
+/* 下拉框同档：.inp 基线 min-height:36px + padding 8px = 39px，把调用记录页页头
+   顶到 39px（其余页 30px）。此处只压高度与上下内边距，padding-right 留给自绘 chevron。 */
+.page-head .toolbar .inp {
+  min-height: 27px; height: 27px; padding-top: 0; padding-bottom: 0; padding-left: 10px; font-size: 13px;
+}
+/* 窄屏：副标题独占一行，工具栏另起一行（<768 触控目标 ≥40px 的规则继续生效） */
+@media (max-width: 767px) {
+  .page-head { flex-wrap: wrap; }
+  .page-head .sub { flex: 1 1 100%; }
+  .page-head .toolbar { flex: 1 1 100%; }
+}
 
 /* 移动端顶栏 + 抽屉（毛玻璃顶栏；抽屉用 iOS drawer 曲线滑入，遮罩淡入淡出） */
 #hmg-topbar {
@@ -1045,13 +1078,22 @@ body::after {
 @keyframes hmgIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes hmgFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes hmgUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-.fade-in { animation: hmgIn .25s var(--ease-out) both; }
-.stagger > * { animation: hmgIn .36s var(--ease-out) backwards; }
-.stagger > *:nth-child(1) { animation-delay: 0ms; }   .stagger > *:nth-child(2) { animation-delay: 40ms; }
-.stagger > *:nth-child(3) { animation-delay: 80ms; }  .stagger > *:nth-child(4) { animation-delay: 120ms; }
-.stagger > *:nth-child(5) { animation-delay: 160ms; } .stagger > *:nth-child(6) { animation-delay: 200ms; }
-.stagger > *:nth-child(7) { animation-delay: 240ms; } .stagger > *:nth-child(8) { animation-delay: 280ms; }
-.stagger > *:nth-child(n+9) { animation-delay: 320ms; }
+/* v2.17.33（§31）：回归 §7.1 规范的入场参数——「staggered fadeInUp 8px，24ms 间隔，180ms ease-out」。
+   旧值是 40ms 间隔 / 360ms 时长、尾部延迟 320ms：20 个元素时最后一个要 680ms 才可见，
+   实测六页动画安定时刻 300~2400ms。切页时整页「逐块冒出」= 强烈刷新感的主因。 */
+.fade-in { animation: hmgIn .18s var(--ease-out) both; }
+.stagger > * { animation: hmgIn .18s var(--ease-out) backwards; }
+.stagger > *:nth-child(1) { animation-delay: 0ms; }   .stagger > *:nth-child(2) { animation-delay: 24ms; }
+.stagger > *:nth-child(3) { animation-delay: 48ms; }  .stagger > *:nth-child(4) { animation-delay: 72ms; }
+.stagger > *:nth-child(5) { animation-delay: 96ms; }  .stagger > *:nth-child(6) { animation-delay: 120ms; }
+.stagger > *:nth-child(7) { animation-delay: 144ms; } .stagger > *:nth-child(8) { animation-delay: 168ms; }
+.stagger > *:nth-child(n+9) { animation-delay: 192ms; }
+/* v2.17.33（§31）：同一标签页内第二次及以后进入面板 → 不播入场动画。
+   依据 §7.4「页签内容重渲不做入场动画（5s 轮询增量刷新会闪）」的同源原则：
+   切页是一次重渲，每次都重播 = 每切一次整页淡入一次、切页必「洗白」。
+   标记由引导脚本写在 sessionStorage（按标签页隔离：新标签页仍是首次进入，仍播入场）。 */
+:root[data-entrance="off"] .stagger > *,
+:root[data-entrance="off"] .fade-in { animation: none; }
 
 /* 触屏没有 hover：不设 hover-reveal（行操作恒显）、不做卡片抬升误触 */
 @media (hover: hover) and (pointer: fine) {
@@ -1066,7 +1108,7 @@ body::after {
 @media (prefers-reduced-motion: reduce) {
   /* 减动效 = 少而柔，不是零：保留透明度/颜色过渡帮助理解，去掉位移类动画 */
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
-  .hmg-main, .stagger > *, .fade-in { animation: hmgFade .2s ease both; }
+  .stagger > *, .fade-in { animation: hmgFade .2s ease both; }
   .modal, .menu, .toast { transform: none !important; }
   .bar > i, .q-row .q-track i { transition: width 0s; }
   /* v2.17.20：全局只压 animation-*，transition-* 不在其列——分组收放的高度过渡是

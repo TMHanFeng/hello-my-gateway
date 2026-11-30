@@ -402,6 +402,24 @@ function hmgRenderShell() {
     tb.innerHTML = hmgThemeIcon(hmgTheme());
     tb.title = hmgTheme() === "dark" ? "切换到白天模式" : "切换到夜晚模式";
     hmgKeyPill();                 // 注入完壳再同步密码态（未设置时 pill 变琥珀色警示）
+    /* v2.17.33（§31）：nav 目标页预取——切页是一次整页导航，
+       目标 HTML 已在缓存里时切换几乎没有网络等待。用 prefetch（低优先级、闲置时取）
+       而不是 prerender（会立刻渲染整页，抢主线程，反而更卡）。
+       悬停/聚焦才触发：既不预取全站，也符合「用户想去才取」的意图。
+       抽屉导航与侧栏共用同一份 DOM（#hmg-sidebar 滑出即抽屉），一处覆盖两端。 */
+    sb.querySelectorAll(".hmg-nav a.nav-item").forEach(a => {
+      const href = a.getAttribute("href");
+      if (!href || a.dataset.pf === "1") return;
+      const mk = () => {
+        if (a.dataset.pf === "1") return;
+        a.dataset.pf = "1";
+        const l = document.createElement("link");
+        l.rel = "prefetch"; l.href = href; l.as = "document";
+        document.head.appendChild(l);
+      };
+      a.addEventListener("pointerenter", mk, { once: true });
+      a.addEventListener("focus", mk, { once: true });
+    });
   }
   const bar = document.getElementById("hmg-topbar");
   if (bar) {

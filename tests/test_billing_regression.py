@@ -3180,6 +3180,64 @@ def main():
               and ('logFmtTsFull(d.ts)' in _hf_html),
               None)
 
+        # ── v2.17.33：六页风格统一 + 切页「重新刷新」感修复 ──
+        # 背景（实测 §31）：切页 = 整页导航，但网络只有 21~37ms——
+        #   感知延迟 90% 来自动画与版面跳动，不是网络：
+        #   ① .hmg-main 每页从 opacity 0 整块淡入 300ms → 切页瞬间整页「洗白」
+        #      （实测首帧 opacity：改前 0.23 / 改后 1.00）
+        #   ② .stagger 错峰 40ms 间隔 / 360ms 时长、尾部延迟 320ms
+        #      → 20 个元素时最后一个要 680ms 才可见 = 整页「逐块冒出」
+        #   ③ 六页页头高度 30~80px 不等（模型池副标题溢出把工具栏挤到第二行）
+        #      → 内容起始位置逐页跳动 = 版面重排观感
+        #   ④ 六页页头按钮 5 种形态（32px 大档 / 27px 小档 / 34px 分段控件混排）
+        #   ⑤ 每次切页都重播入场 = §7.4「重渲不做入场动画」的同源反面
+        _six_pages_html = [open(os.path.join(REPO, "static", "hmg-admin", f"{_pg}.html"),
+                                encoding="utf-8").read()
+                           for _pg in ("model", "pools", "stats", "logs", "keys", "plugins")]
+        _pools_html = _six_pages_html[1]
+        check("T46 六页风格统一+切页去刷新感(页头等高/按钮同档/无整块淡入/二次不播入场/条目同语言/nav预取)",
+              # ① 页头单行化：标题不缩、副标题单行省略（title 保全量）、工具栏不换行
+              ('.page-head { display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; margin-bottom: 18px; }' in _hmgcss)
+              and ('.page-head h1 { font-size: 20px; letter-spacing: -.3px; flex: none; white-space: nowrap; }' in _hmgcss)
+              and re.search(r"\.page-head \.sub \{[^}]*text-overflow: ellipsis;[^}]*\}", _hmgcss)
+              and ('.page-head .sp { flex: 1 1 auto; min-width: 12px; }' in _hmgcss)
+              # ② 工具栏控件统一 27px 紧凑档（§14 基线：跨页按钮 27px 是 .btn-sm 刻意档，非漂移）
+              and ('.page-head .toolbar .btn { height: 27px; padding: 0 11px; font-size: 13px; border-radius: var(--r-sm); }' in _hmgcss)
+              and ('.page-head .toolbar .seg { padding: 2px; }' in _hmgcss)
+              and ('.page-head .toolbar .seg button { min-height: 21px; padding: 0 11px; font-size: 13px; }' in _hmgcss)
+              and re.search(r"\.page-head \.toolbar \.inp \{[^}]*min-height: 27px;[^}]*\}", _hmgcss)
+              # ③ 主区不再整块淡入：切页瞬间内容即实体，颜色不跳
+              and ('.hmg-main { margin-left: 0; padding: 28px 32px 56px 244px; }' in _hmgcss)
+              and (re.search(r"\.hmg-main \{[^}]*animation:\s*hmgIn", _hmgcss) is None)
+              and ('.hmg-main, .stagger > *' not in _hmgcss)
+              # ④ 入场参数回归 §7.1 规范（staggered fadeInUp 8px，24ms 间隔，180ms ease-out）
+              and ('.stagger > * { animation: hmgIn .18s var(--ease-out) backwards; }' in _hmgcss)
+              and ('.fade-in { animation: hmgIn .18s var(--ease-out) both; }' in _hmgcss)
+              and ('.stagger > *:nth-child(n+9) { animation-delay: 192ms; }' in _hmgcss)
+              and (re.search(r"\.stagger > \* \{ animation: hmgIn \.36s", _hmgcss) is None)
+              and (re.search(r"nth-child\(n\+9\) \{ animation-delay: 320ms", _hmgcss) is None)
+              # ⑤ 同标签页二次进入不播入场（sessionStorage 按标签页隔离：新标签页仍是首次进入，仍播）
+              and (':root[data-entrance="off"] .stagger > *,' in _hmgcss)
+              and (':root[data-entrance="off"] .fade-in { animation: none; }' in _hmgcss)
+              and all("sessionStorage.getItem('hmg_panel_seen')" in h for h in _six_pages_html)
+              and all("sessionStorage.setItem('hmg_panel_seen','1')" in h for h in _six_pages_html)
+              and all('setAttribute(\'data-entrance\',\'off\')' in h for h in _six_pages_html)
+              # ⑥ 副标题单行 + title 保全量（六页一致，防副标题再次撑高页头）
+              and all(h.count('class="sub" title=') == 1 for h in _six_pages_html)
+              # ⑦ 池条目表面语言与模型页/插件页对齐（透明底 + 发丝分隔，无 canvas 实底、无整框边框）
+              and ('.pool-item + .pool-item { border-top: 1px solid var(--hairline); }' in _pools_html)
+              and (re.search(r"\.pool-item \{[^}]*var\(--canvas\)", _pools_html) is None)
+              and (re.search(r"\.pool-item \{[^}]*border: 1px solid var\(--hairline\)", _pools_html) is None)
+              # ⑧ nav 悬停/聚焦预取目标页（切页网络成本≈0）
+              and ('sb.querySelectorAll(".hmg-nav a.nav-item")' in _hmgjs)
+              and ('l.rel = "prefetch"' in _hmgjs)
+              and ('a.addEventListener("pointerenter", mk, { once: true });' in _hmgjs)
+              and ('a.addEventListener("focus", mk, { once: true });' in _hmgjs)
+              # ⑨ 旧面板零污染（本轮又动了 pools.html，注释里不得出现新面板标识）
+              and ("hmg-admin" not in _hf)
+              and ("hmg-admin" not in _idx),
+              None)
+
     finally:
         try:
             deep_clean()

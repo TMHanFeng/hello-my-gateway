@@ -7,20 +7,29 @@
 <script>
 /* 主题引导：渲染前定 data-theme，防闪白（跟随系统 → localStorage 手动值优先） */
 (function(){try{var t=localStorage.getItem('hmg_theme');if(t!=='light'&&t!=='dark')t=window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();
+/* v2.17.33（§31）入场动效开关：同一标签页内第二次及以后进入面板，不播入场动画。
+   切页是一次重渲，每次都重播 = 每切一次整页淡入一次 = 强烈「重新刷新」感（§31.1）。
+   sessionStorage 按标签页隔离：新标签页仍是首次进入，仍播 §7.1 的入场。
+   必须在渲染前定属性，否则首帧会先播动画再被抹掉（闪一下）。 */
+(function(){try{if(sessionStorage.getItem('hmg_panel_seen'))document.documentElement.setAttribute('data-entrance','off');sessionStorage.setItem('hmg_panel_seen','1');}catch(e){}})();
 </script>
 <link rel="stylesheet" href="/hmg-admin/assets/hmg.css?v=__GATEWAY_VERSION__">
 <style>
 /* ── 本页私有：池卡片 / 池条目 / 阈值控件 ── */
 .pool-card-head { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .pool-card-sub { color: var(--ink-subtle); font-size: 12px; margin-top: 2px; }
-.pool-items { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.pool-items { display: flex; flex-direction: column; gap: 0; margin: 8px 0; }
+/* v2.17.33（§31）：条目表面语言统一——池条目在 .card 之内，与模型页 .model-row、
+   插件页 .pc-row 是同一层级（卡内的行），此前却是「canvas 实底 + 整框边框」，
+   六页里唯一的另一种行语言。统一为：透明底 + 相邻行发丝分隔 + hover 微抬升。 */
 .pool-item {
   display: flex; align-items: center; gap: 8px; padding: 7px 10px;
-  background: var(--canvas); border: 1px solid var(--hairline); border-radius: 8px;
+  background: transparent; border: none; border-radius: 8px;
   font-size: 13px; min-height: 36px;
-  transition: background-color 130ms ease, border-color 130ms ease;
+  transition: background-color 130ms ease;
 }
-.pool-item:hover { background: var(--wash); border-color: var(--hairline-strong); }
+.pool-item + .pool-item { border-top: 1px solid var(--hairline); }
+.pool-item:hover { background: var(--wash); }
 .pool-item[draggable="true"] { cursor: grab; }
 .pool-item .pi-id { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
 .pool-item .drag { cursor: grab; color: var(--ink-tertiary); opacity: .55; transition: opacity 150ms ease; }
@@ -61,7 +70,7 @@
 <div id="hmg-drawermask"></div>
 <main class="hmg-main">
   <div class="page-head">
-    <h1>模型池</h1><span class="sub">拖拽 ⠿ 调整优先级（手机端点一下条目/池卡片即上移一格）；池名即调用名（model="池名"）。auto 为内置池固定顶端，兜底池固定末尾</span><span class="sp"></span>
+    <h1>模型池</h1><span class="sub" title='拖拽 ⠿ 调整优先级（手机端点一下条目/池卡片即上移一格）；池名即调用名（model="池名"）。auto 为内置池固定顶端，兜底池固定末尾'>池名即调用名（model="池名"）；拖拽 ⠿ 调整优先级</span><span class="sp"></span>
     <div class="toolbar">
       <div class="seg" id="pool-mode-seg">
         <button class="on" onclick="setPoolMode('normal', this)">普通池</button>
