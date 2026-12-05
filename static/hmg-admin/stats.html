@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>用量统计 · HMG Admin</title>
 <script>
 /* 主题引导：渲染前定 data-theme，防闪白（跟随系统 → localStorage 手动值优先） */
@@ -18,34 +18,41 @@
 /* ── 本页私有：统计卡片 / 分组视图 / 分组查看行 ── */
 .stat-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); }   /* 默认 stretch：同行卡片等高；min(…,100%) 防窄屏轨道被 nowrap 文本内在宽度顶爆（v2.17.18 手机版溢出真凶） */
 .stat-card {
-  /* v2.17.30：卡片玻璃化——令牌与 backdrop-filter 统一在 hmg.css 单源，本页只引用 */
-  background: var(--card-glass); border: 1px solid var(--hairline); border-radius: 12px; padding: 16px; position: relative;
+  background: var(--card-glass); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 16px; position: relative;
+  background-image: var(--glass-sheen);
   display: flex; flex-direction: column;            /* 纵排：进度条/元信息贴底，同行卡片底缘对齐 */
-  box-shadow: var(--edge), var(--shadow-card);
-  -webkit-backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));
-  backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));
-  animation: hmgIn .36s cubic-bezier(.23,1,.32,1) backwards;   /* 每卡仅创建时播一次（增量更新不重建），延迟由内联 style 提供 */
-  /* hover 浮起三件套与辉光发丝线在 hmg.css 共享层（.stat-card 已列入） */
+  box-shadow: var(--shadow-card);
+  min-width: 0;
 }
-.stat-top { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.stat-top { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
 .stat-top .hmg-av { margin-top: -1px; }   /* 24px 片对齐首行光心（实测 -2.87px 偏低的校正） */
 /* 换行治理：标题/副题恒单行截断（title 保全量）——同行卡片的数字基线不再被长名折行顶乱 */
 .stat-id { font-weight: 600; font-size: 13.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .stat-name { color: var(--ink-subtle); font-size: 12px; margin-top: 1px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .stat-badges { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .stat-badges .badge { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
-button.badge { cursor: pointer; border: none; font: inherit; font-size: 12px; }
+button.badge { cursor: pointer; border: 1px solid transparent; font: inherit; font-size: 12px; }
+button.badge:is(:active, :focus-visible) { border-color: var(--accent); color: var(--ink); }
+.stat-reading {
+  display: flex; flex: 1; flex-direction: column; min-width: 0; padding: 10px 12px;
+  background: var(--surface-2); border: 1px solid var(--hairline); border-radius: var(--r-md);
+  background: var(--inset-glass);
+}
 .stat-nums { font-variant-numeric: tabular-nums; font-size: 13px; display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }   /* 与贴底的进度条保持最小间距 */
-.stat-used { font-size: 19px; font-weight: 600; letter-spacing: -.2px; }
+.stat-used { font-size: 25px; font-weight: 600; letter-spacing: -.025em; line-height: 1.15; }
 .stat-sep { color: var(--ink-tertiary); }
 .stat-limit { color: var(--ink-subtle); }
-.stat-unit { color: var(--ink-tertiary); font-size: 12px; }
-.stat-limit-note { color: var(--ink-tertiary); font-size: 11.5px; }
+.stat-unit { color: var(--ink-subtle); font-size: 12px; }
+.stat-limit-note { color: var(--ink-subtle); font-size: 11.5px; }
 .stat-bar { position: relative; height: 6px; border-radius: 9999px; background: var(--surface-3); margin: 0 0 6px; overflow: hidden; margin-top: auto; }   /* margin-top:auto：进度条+元信息贴卡片底缘（同行等高对齐） */
 .stat-fill { display: block; height: 100%; border-radius: 9999px; background: var(--accent); transition: width .3s ease; }
+@supports (color: color-mix(in srgb, black, white)) {
+  .stat-bar { background-color: color-mix(in srgb, var(--surface-3) 86%, rgb(var(--section-rgb))); }
+  .stat-fill { background-color: color-mix(in srgb, var(--accent) 68%, rgb(var(--section-rgb))); }
+}
 .stat-card .stat-fill.warn { background: var(--warning); }
 .stat-card .stat-fill.full { background: var(--danger); }
-.stat-mark { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink); opacity: .55; z-index: 1; }
+.stat-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); opacity: .65; z-index: 1; }
 .stat-redzone { position: absolute; top: 0; bottom: 0; right: 0; left: auto; background: repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(235,87,87,.18) 3px, rgba(235,87,87,.18) 6px); }
 .stat-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-subtle); flex-wrap: wrap; }
 .stat-pct { font-variant-numeric: tabular-nums; }
@@ -56,12 +63,28 @@ button.badge { cursor: pointer; border: none; font: inherit; font-size: 12px; }
 .i-tip::before { content: ""; position: absolute; inset: -5px; border-radius: 50%; }  /* v2.17.13 命中区 15→25px */
 /* 分组/外层系统组：区块占满整行，体内自建网格 */
 .stat-group, .stat-ogroup { grid-column: 1 / -1; }
-.stat-group-head, .stat-ogroup-head { display: flex; align-items: center; gap: 8px; padding: 4px 2px 8px; font-size: 14px; font-weight: 600; cursor: pointer; user-select: none; }
-.sg-caret, .sog-caret { color: var(--ink-tertiary); font-size: 11px; transition: transform .15s; display: inline-block; }
+.stat-group-head, .stat-ogroup-head { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; padding: 4px 8px 8px; border-radius: var(--r-sm); font-size: 14px; font-weight: 600; cursor: pointer; user-select: none; }
+:is(.stat-group-head, .stat-ogroup-head):active { background-color: var(--surface-3); color: var(--acc-ink); }
+.sg-name, .sog-name { min-width: 0; overflow-wrap: anywhere; }
+.sg-caret, .sog-caret { color: var(--ink-tertiary); font-size: 11px; display: inline-block; }
 .stat-group.collapsed .sg-caret, .stat-ogroup.collapsed .sog-caret { transform: rotate(-90deg); }
 .sg-count, .sog-count { color: var(--ink-tertiary); font-size: 12px; font-weight: 400; }
 .sg-total, .sog-total { color: var(--ink-subtle); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .sg-drag { margin-left: auto; cursor: grab; color: var(--ink-tertiary); font-size: 12px; }
+.sg-drag:active { color: var(--acc-ink); cursor: grabbing; }
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  button.badge:hover:not(:active) { border-color: var(--accent); color: var(--ink); }
+  :is(.stat-group-head, .stat-ogroup-head):hover:not(:active) { background-color: var(--acc-tint); color: var(--acc-ink); }
+  :is(.stat-group-head, .stat-ogroup-head):hover :is(.sg-caret, .sog-caret),
+  .sg-drag:hover { color: var(--acc-ink); }
+  .i-tip:hover { color: var(--acc-ink); background-color: var(--acc-tint); }
+}
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :is(.stat-group-head, .stat-ogroup-head) { transition: background-color var(--t1) ease, color var(--t1) ease; }
+  :is(.sg-caret, .sog-caret) { transition: transform var(--t1) var(--ease-out); }
+  button.badge { transition: border-color var(--t1) ease, color var(--t1) ease, transform var(--t1) var(--ease-out); }
+  button.badge:active { transform: scale(.94); }
+}
 .stat-group.dragging { opacity: .4; }
 .stat-group.collapsed .stat-group-body, .stat-ogroup.collapsed .stat-ogroup-body { display: none; }
 .stat-group-body { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); }   /* 默认 stretch：分组内同行卡片等高（与 .stat-grid 同款） */
@@ -81,7 +104,14 @@ button.badge { cursor: pointer; border: none; font: inherit; font-size: 12px; }
 .gs-seg-label { font-size: 12.5px; color: var(--ink-subtle); flex: none; width: 34px; }
 @media (max-width: 767px) {
   .stat-grid, .stat-group-body { grid-template-columns: minmax(0, 1fr); }   /* minmax(0,1fr)：1fr 的 auto 最小值会被卡内 nowrap 文本顶到 406px 造成整页横滚 */
-  .stat-refresh { margin-left: 0; text-align: left; width: 100%; }
+  #stat-dim-seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; }
+  .stat-top { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .stat-badges { grid-column: 2; justify-content: flex-start; align-items: center; margin-left: 0; }
+  .stat-badges button { min-height: 44px; border-radius: var(--r-md); padding-inline: 10px; }
+  .stat-group-head, .stat-ogroup-head { min-height: 44px; }
+  .gs-seg-row { flex-wrap: wrap; }
+  .stat-reading { padding: 9px 10px; }
+  .stat-refresh { max-width: 100%; }
 }
 </style>
 </head>
@@ -91,7 +121,7 @@ button.badge { cursor: pointer; border: none; font: inherit; font-size: 12px; }
 <div id="hmg-drawermask"></div>
 <main class="hmg-main">
   <div class="page-head">
-    <h1>用量统计</h1><span class="sub" title="每 5 秒自动刷新；配了刷新时间的模型按「当前窗口用量」统计与排序"><i class="live-dot"></i>每 5 秒自动刷新，按当前窗口用量统计</span><span class="sp"></span>
+    <h1>用量统计</h1><span class="sub" title="每 5 秒自动刷新；配了刷新时间的模型按「当前窗口用量」统计与排序"><i class="live-dot"></i>每 5 秒自动刷新，按当前窗口用量统计</span>
     <div class="toolbar">
       <div class="seg" id="stat-dim-seg">
         <button class="on" data-dim="billing" onclick="setStatDim('billing', this)">按计费量</button>
@@ -99,7 +129,7 @@ button.badge { cursor: pointer; border: none; font: inherit; font-size: 12px; }
         <button data-dim="pool" onclick="setStatDim('pool', this)">按模型池</button>
         <button data-dim="paid" onclick="setStatDim('paid', this)">按付费量</button>
       </div>
-      <button class="btn btn-ghost btn-sm" onclick="grpStatsOpen()">分组查看</button>
+      <button data-motion="settings" data-icon="cog" class="btn btn-ghost btn-sm" onclick="grpStatsOpen()">分组查看</button>
       <button class="btn btn-ghost btn-sm" id="btn-hr-stats" onclick="showHeadroomStats()">节省统计</button>
     </div>
   </div>
@@ -376,18 +406,20 @@ function statCardHTML(x, i) {
         </div>
         <div class="stat-badges">${x.freeBadge}${x.typeBadge}${x.costBtn}</div>
       </div>
-      <div class="stat-nums" title="${esc(x.numsTitle)}">
-        <span class="stat-used">${x.used.toLocaleString()}</span>
-        <span class="stat-sep">/</span>
-        <span class="stat-limit">${x.limitText}</span>
-        <span class="stat-unit">${x.unit}</span>
-        ${x.limitNote ? `<span class="stat-limit-note">${x.limitNote}</span>` : ""}
-      </div>
-      <div class="stat-bar">${x.mark != null ? `<div class="stat-redzone" style="left:${x.mark}%"></div><div class="stat-mark" style="left:calc(${x.mark}% - 1px)" data-k="${x.mark}"></div>` : ""}<div class="stat-fill ${x.cls === "full" ? "full" : x.cls === "warn" ? "warn" : ""}" data-pct="${x.pct}" style="width:0%"></div></div>
-      <div class="stat-meta">
-        <span class="stat-pct${x.cls === "full" ? " err" : x.cls === "warn" ? " warn" : ""}">${x.pctText}</span>
-        ${x.loadText ? `<span class="stat-load">${x.loadText}</span>` : ""}
-        <span class="stat-refresh">${x.refresh}</span>
+      <div class="stat-reading">
+        <div class="stat-nums" title="${esc(x.numsTitle)}">
+          <span class="stat-used">${x.used.toLocaleString()}</span>
+          <span class="stat-sep">/</span>
+          <span class="stat-limit">${x.limitText}</span>
+          <span class="stat-unit">${x.unit}</span>
+          ${x.limitNote ? `<span class="stat-limit-note">${x.limitNote}</span>` : ""}
+        </div>
+        <div class="stat-bar">${x.mark != null ? `<div class="stat-redzone" style="left:${x.mark}%"></div><div class="stat-mark" style="left:calc(${x.mark}% - 1px)" data-k="${x.mark}"></div>` : ""}<div class="stat-fill ${x.cls === "full" ? "full" : x.cls === "warn" ? "warn" : ""}" data-pct="${x.pct}" style="width:0%"></div></div>
+        <div class="stat-meta">
+          <span class="stat-pct${x.cls === "full" ? " err" : x.cls === "warn" ? " warn" : ""}">${x.pctText}</span>
+          ${x.loadText ? `<span class="stat-load">${x.loadText}</span>` : ""}
+          <span class="stat-refresh">${x.refresh}</span>
+        </div>
       </div>
     </div>`;
 }
@@ -666,14 +698,16 @@ function statPaidCardHTML(x, i, pct) {
         </div>
         <div class="stat-badges">${x.freeBadge}${x.typeBadge}${x.costBtn}</div>
       </div>
-      <div class="stat-nums" title="${esc(paidTitle(x))}">
-        <span class="stat-used">${paidBig(x)}</span>
-        <span class="stat-unit">${x._priced ? "元" : "tokens"}</span>
-      </div>
-      <div class="stat-bar"><div class="stat-fill" data-pct="${pct}" style="width:0%"></div></div>
-      <div class="stat-meta">
-        <span class="stat-pct">${paidSub(x)}</span>
-        <span class="stat-refresh">累计 ${(x.m.total_tokens_all || 0).toLocaleString()} tok · ${(x.m.total_requests_all || 0).toLocaleString()} 次</span>
+      <div class="stat-reading">
+        <div class="stat-nums" title="${esc(paidTitle(x))}">
+          <span class="stat-used">${paidBig(x)}</span>
+          <span class="stat-unit">${x._priced ? "元" : "tokens"}</span>
+        </div>
+        <div class="stat-bar"><div class="stat-fill" data-pct="${pct}" style="width:0%"></div></div>
+        <div class="stat-meta">
+          <span class="stat-pct">${paidSub(x)}</span>
+          <span class="stat-refresh">累计 ${(x.m.total_tokens_all || 0).toLocaleString()} tok · ${(x.m.total_requests_all || 0).toLocaleString()} 次</span>
+        </div>
       </div>
     </div>`;
 }

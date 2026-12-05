@@ -8,6 +8,7 @@
 "use strict";
 
 const HMG_VERSION = "__GATEWAY_VERSION__";
+const HMG_BRAND_MARK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M7 8v11M17 5v11M7 12h10"/><circle cx="7" cy="6" r="2"/><circle cx="17" cy="18" r="2"/></svg>';
 
 /* ── 图标（内联 SVG，stroke=currentColor；不引图标字体/文件） ── */
 const HMG_ICONS = {
@@ -21,13 +22,13 @@ const HMG_ICONS = {
   moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
   menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>',
-  cog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>',
+  cog: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>',
   /* v2.17.12（工作单 §16.5）：卡片内按钮/徽章 emoji 全量换线性 SVG（弹窗标题按 §13 先例保留作个性，注释不涉观感） */
-  bolt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>',
+  bolt: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>',
   shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5.5V11c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V5.5L12 2z"/></svg>',
-  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
-  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.85 1 6.57 2.57L21 8"/><path d="M21 3v5h-5"/></svg>',
-  download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>',
+  trash: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
+  refresh: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.85 1 6.57 2.57L21 8"/><path d="M21 3v5h-5"/></svg>',
+  download: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>',
   wrench: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
   lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
   unlock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.9-.9"/></svg>',
@@ -40,7 +41,9 @@ const HMG_ICONS = {
   pCompress: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v5"/><path d="m9.5 5.5 2.5-2.5 2.5 2.5"/><path d="M12 21v-5"/><path d="m9.5 18.5 2.5 2.5 2.5-2.5"/><path d="M4 12h16"/></svg>',
   pMagnet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v8a6 6 0 0 0 12 0V3"/><path d="M6 8h4"/><path d="M14 8h4"/></svg>',
   pBlocks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><path d="M17.2 13.5v7.5"/><path d="M13.5 17.2h7.5"/></svg>',
-  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>',
+  edit: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m13.5 7.5 4 4M4 20l1-4L16 5a2.8 2.8 0 0 1 4 4L9 20H4z"/></svg>',
+  check: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path pathLength="1" d="m5 12 4 4L19 6"/></svg>',
+  plus: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>',
 };
 /* 主题图标：暗色显太阳（点击切亮），亮色显月亮（点击切暗）——统一线性 SVG，不用 emoji（廉价感来源） */
 function hmgThemeIcon(t) { return (t === "light") ? HMG_ICONS.moon : HMG_ICONS.sun; }
@@ -72,6 +75,7 @@ function hmgKeyPill() {
   const has = hmgHasKey();
   if (t) t.textContent = has ? "管理密码" : "设置密码";
   pill.classList.toggle("no-key", !has);
+  pill.setAttribute("aria-label", has ? "管理密码" : "设置密码");
   pill.title = has ? "管理密码已设置（仅本浏览器）· 点击修改" : "尚未设置管理密码 · 点击设置";
 }
 /** 无密码提示每次页面会话只弹一次（5s 轮询不刷屏）。 */
@@ -79,7 +83,8 @@ let _hmgKeyWarned = false;
 function hmgNeedKey() {
   if (_hmgKeyWarned) return;
   _hmgKeyWarned = true;
-  hmgToast("尚未设置管理密码，请点击左下角「设置密码」", "err", 6000);
+  const entry = window.matchMedia("(max-width: 767px)").matches ? "菜单" : "侧栏";
+  hmgToast(`请打开${entry}中的「设置密码」`, "err", 6000);
 }
 /** 面板统一 API 入口：任何失败（未设密码/网络异常/401/非 2xx）toast 后返回 null（与原面板 api 同契约，移植代码零改动）；成功返回解析后的 JSON（可为 null）。 */
 async function hmgApi(path, opts = {}) {
@@ -233,17 +238,19 @@ function _hmgToastExpire(t, ms) {
 
 /* ── 弹窗（桌面居中 / 移动端全屏 sheet，见 hmg.css §8；transition 生命周期：mask.on 入场 / mask.off 出场） ── */
 function hmgOpenModal(opts) {
-  const mask = hmgEl(`<div class="mask"><div class="hmg-sheen" aria-hidden="true"></div><div class="modal${opts.wide ? " wide" : ""}" role="dialog" aria-modal="true">
+  const mask = hmgEl(`<div class="mask"><div class="modal${opts.wide ? " wide" : ""}" role="dialog" aria-modal="true">
     <div class="modal-head"><div class="t"></div><button class="modal-x" aria-label="关闭">✕</button></div>
     <div class="modal-body"></div>
     <div class="modal-foot"><div class="hint grow" style="margin:0"></div><div class="right" style="display:flex;gap:8px"></div></div>
   </div></div>`);
-  mask.querySelector(".t").textContent = opts.title || "";
+  const title = opts.title || "";
+  mask.querySelector(".t").textContent = title;
+  if (title) mask.firstElementChild.setAttribute("aria-label", title);
   const body = mask.querySelector(".modal-body");
   if (typeof opts.body === "string") body.innerHTML = opts.body;
   else if (opts.body) body.appendChild(opts.body);
   const footBtns = mask.querySelector(".modal-foot .right");
-  if (!opts.footer || !opts.footer.length) mask.querySelector(".modal-foot").style.display = "none";
+  if (!opts.footer || !opts.footer.length) mask.querySelector(".modal-foot").hidden = true;
   const close = () => {
     if (mask.__closing) return;    // 出场中防重入（Esc/遮罩/✕ 连按）
     mask.__closing = true;
@@ -260,13 +267,16 @@ function hmgOpenModal(opts) {
     const btn = document.createElement("button");
     btn.className = b.cls || "btn btn-secondary";
     btn.textContent = b.label;
+    if (b.icon && Object.prototype.hasOwnProperty.call(HMG_ICONS, b.icon)) {
+      btn.insertAdjacentHTML("afterbegin", HMG_ICONS[b.icon]);
+      if (b.motion) btn.dataset.motion = b.motion;
+    }
     btn.onclick = () => b.onClick && b.onClick({ close, body, mask, btn });
     footBtns.appendChild(btn);
   }
   document.body.appendChild(mask);
   void mask.offsetWidth;           // 初始态先入布局，再加 .on 触发缩放+淡入过渡
   mask.classList.add("on");
-  if (window.hmgRefreshSheens) window.hmgRefreshSheens();   // v2.17.29：登记动态插入的遮罩光斑
   return { mask, body, close };
 }
 /** Promise 版确认框。 */
@@ -278,7 +288,7 @@ function hmgConfirm(msg, { okLabel = "确认", danger = false, title = "请确�
       body: `<div style="font-size:14px;line-height:1.6">${msg}</div>`,
       footer: [
         { label: "取消", cls: "btn btn-secondary", onClick: ({ close }) => { done = true; close(); resolve(false); } },
-        { label: okLabel, cls: "btn " + (danger ? "btn-danger" : "btn-primary"), onClick: ({ close }) => { done = true; close(); resolve(true); } },
+        { label: okLabel, cls: "btn " + (danger ? "btn-danger" : "btn-primary"), icon: "check", motion: "save", onClick: ({ close }) => { done = true; close(); resolve(true); } },
       ],
       onClose: () => { if (!done) resolve(false); },
     });
@@ -298,7 +308,7 @@ function hmgPrompt(title, { value = "", placeholder = "", okLabel = "确定", mu
       body: `<div class="frm"><div>${fld}</div></div>`,
       footer: [
         { label: "取消", cls: "btn btn-secondary", onClick: ({ close }) => { done = true; close(); resolve(null); } },
-        { label: okLabel, cls: "btn btn-primary", onClick: ({ close }) => { done = true; close(); resolve(document.getElementById(id).value); } },
+        { label: okLabel, cls: "btn btn-primary", icon: "check", motion: "save", onClick: ({ close }) => { done = true; close(); resolve(document.getElementById(id).value); } },
       ],
       onClose: () => { if (!done) resolve(null); },
     });
@@ -370,123 +380,164 @@ window.addEventListener("pagehide", () => hmgPoll.stopAll());
 
 /* ── 主题（单 DOM 双主题：只换 token 颜色） ────────────────── */
 function hmgTheme() { return document.documentElement.getAttribute("data-theme") || "dark"; }
+function hmgSyncThemeButtons() {
+  const theme = hmgTheme();
+  const label = theme === "dark" ? "切换到白天模式" : "切换到夜晚模式";
+  document.querySelectorAll(".theme-btn").forEach(button => {
+    button.querySelector(".theme-icon").innerHTML = hmgThemeIcon(theme);
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  });
+}
 function hmgSetTheme(t) {
   if (t !== "light" && t !== "dark") t = "dark";
   localStorage.setItem("hmg_theme", t);
-  document.documentElement.classList.add("theming");
   document.documentElement.setAttribute("data-theme", t);
-  setTimeout(() => document.documentElement.classList.remove("theming"), 200);
-  document.querySelectorAll(".theme-btn").forEach(b => { b.innerHTML = hmgThemeIcon(t); b.title = t === "dark" ? "切换到白天模式" : "切换到夜晚模式"; });
+  hmgSyncThemeButtons();
 }
 function hmgToggleTheme() { hmgSetTheme(hmgTheme() === "dark" ? "light" : "dark"); }
+
+/* 只移动当前卡片内的同一个光斑。 */
+function hmgTrackCardLight(main) {
+  const pointer = window.matchMedia("(min-width: 768px) and (hover: hover) and (pointer: fine)");
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const transparency = window.matchMedia("(prefers-reduced-transparency: reduce)");
+  const spot = document.createElement("span");
+  spot.className = "hmg-card-light";
+  spot.setAttribute("aria-hidden", "true");
+
+  let activeCard = null;
+  let nextCard = null;
+  let frame = 0;
+  let pointerX = 0;
+  let pointerY = 0;
+
+  function clear() {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    nextCard = null;
+    activeCard?.classList.remove("hmg-lit");
+    activeCard = null;
+    spot.remove();
+  }
+
+  function paint() {
+    frame = 0;
+    if (!nextCard?.isConnected) {
+      clear();
+      return;
+    }
+    const box = nextCard.getBoundingClientRect();
+    spot.style.setProperty("--spot-x", `${pointerX - box.left}px`);
+    spot.style.setProperty("--spot-y", `${pointerY - box.top}px`);
+    if (nextCard !== activeCard) {
+      activeCard?.classList.remove("hmg-lit");
+      activeCard = nextCard;
+      activeCard.classList.add("hmg-lit");
+    }
+    if (spot.parentElement !== activeCard) activeCard.append(spot);
+  }
+
+  function track(event) {
+    if (event.pointerType !== "mouse") return;
+    nextCard = event.target.closest(".card, .stat-card, .pc-card, .hmg-glass");
+    if (!nextCard) {
+      clear();
+      return;
+    }
+    pointerX = event.clientX;
+    pointerY = event.clientY;
+    if (!frame) frame = requestAnimationFrame(paint);
+  }
+
+  function sync() {
+    if (pointer.matches && !motion.matches && !transparency.matches) {
+      main.addEventListener("pointermove", track, { passive: true });
+      main.addEventListener("pointerleave", clear);
+      window.addEventListener("blur", clear);
+    } else {
+      main.removeEventListener("pointermove", track);
+      main.removeEventListener("pointerleave", clear);
+      window.removeEventListener("blur", clear);
+      clear();
+    }
+  }
+  for (const preference of [pointer, motion, transparency]) {
+    preference.addEventListener("change", sync);
+  }
+  sync();
+}
 
 /* ── 壳注入（侧栏 + 移动端顶栏/抽屉，六页单源） ─────────────── */
 function hmgRenderShell() {
   const page = document.body.dataset.page || "";
   const sb = document.getElementById("hmg-sidebar");
-  if (sb) {
-    sb.innerHTML = `
-      <div class="hmg-sheen" aria-hidden="true"></div>
-      <div class="hmg-brand"><div class="logo">H</div><div class="brand-txt"><span class="name">HMG 网关</span><span class="ver">${hmgEsc(HMG_VERSION)}</span></div></div>
-      <nav class="hmg-nav">${HMG_NAV.map(n => `
-        <a class="nav-item${n.id === page ? " on" : ""}" href="${n.href}"${n.id === page ? ' aria-current="page"' : ""}>${HMG_ICONS[n.icon]}<span class="lb">${hmgEsc(n.label)}</span></a>`).join("")}
-      </nav>
-      <div class="hmg-side-foot">
-        <div class="hmg-side-row"><span class="side-ic">${HMG_ICONS.keys}</span>
-          <button class="pill-key" onclick="hmgChangeKey()"><span class="pk-t">管理密码</span></button>
-        </div>
-        <div class="hmg-side-row"><button class="theme-btn" onclick="hmgToggleTheme()">${hmgThemeIcon(hmgTheme())}</button>
-          <span style="font-size:12px;color:var(--ink-subtle);letter-spacing:.01em">主题</span></div>
-      </div>`;
-    const tb = sb.querySelector(".theme-btn");
-    tb.innerHTML = hmgThemeIcon(hmgTheme());
-    tb.title = hmgTheme() === "dark" ? "切换到白天模式" : "切换到夜晚模式";
-    hmgKeyPill();                 // 注入完壳再同步密码态（未设置时 pill 变琥珀色警示）
-    /* v2.17.33（§31）：nav 目标页预取——切页是一次整页导航，
-       目标 HTML 已在缓存里时切换几乎没有网络等待。用 prefetch（低优先级、闲置时取）
-       而不是 prerender（会立刻渲染整页，抢主线程，反而更卡）。
-       悬停/聚焦才触发：既不预取全站，也符合「用户想去才取」的意图。
-       抽屉导航与侧栏共用同一份 DOM（#hmg-sidebar 滑出即抽屉），一处覆盖两端。 */
-    sb.querySelectorAll(".hmg-nav a.nav-item").forEach(a => {
-      const href = a.getAttribute("href");
-      if (!href || a.dataset.pf === "1") return;
-      const mk = () => {
-        if (a.dataset.pf === "1") return;
-        a.dataset.pf = "1";
-        const l = document.createElement("link");
-        l.rel = "prefetch"; l.href = href; l.as = "document";
-        document.head.appendChild(l);
-      };
-      a.addEventListener("pointerenter", mk, { once: true });
-      a.addEventListener("focus", mk, { once: true });
-    });
-  }
   const bar = document.getElementById("hmg-topbar");
-  if (bar) {
-    const cur = HMG_NAV.find(n => n.id === page);
-    bar.innerHTML = `
-      <div class="hmg-sheen" aria-hidden="true"></div>
-      <button class="btn btn-ghost" id="hmg-burger" aria-label="菜单" title="菜单">${HMG_ICONS.menu}</button>
-      <span class="pg">${hmgEsc(cur ? cur.label : "HMG 网关")}</span>
-      <span class="sp"></span>
-      <button class="theme-btn" onclick="hmgToggleTheme()">${hmgThemeIcon(hmgTheme())}</button>`;
-    bar.querySelector(".theme-btn[onclick]").title = hmgTheme() === "dark" ? "切换到白天模式" : "切换到夜晚模式";
-    bar.querySelector("#hmg-burger").onclick = () => document.body.classList.toggle("drawer-open");
+  const mask = document.getElementById("hmg-drawermask");
+  const main = document.querySelector(".hmg-main");
+  if (!sb || !bar || !mask || !main) return;
+
+  const themeIcon = '<span class="theme-icon" aria-hidden="true"></span>';
+  const pageTitle = main.querySelector(".page-head h1");
+  const currentPage = HMG_NAV.find(item => item.id === page);
+  if (pageTitle && currentPage && !pageTitle.querySelector(".page-icon")) {
+    pageTitle.insertAdjacentHTML("afterbegin", `<span class="page-icon" aria-hidden="true">${HMG_ICONS[currentPage.icon]}</span>`);
   }
-  const mk = document.getElementById("hmg-drawermask");
-  if (mk) mk.onclick = () => document.body.classList.remove("drawer-open");
-  /* v2.17.29：壳注入完才登记光斑层。
-     时序坑：hmg.js 在 </body> 前同步执行，此时侧栏/顶栏还是空的，
-     指针 IIFE 里的 refreshSheens() 缓存到空数组 → 光斑层永远拿不到 .on。
-     必须在壳注入之后再刷一次，否则侧栏/顶栏的跟随高光完全不出现。 */
-  if (window.hmgRefreshSheens) window.hmgRefreshSheens();
+  sb.innerHTML = `
+    <div class="hmg-brand"><div class="logo" aria-hidden="true">${HMG_BRAND_MARK}</div><div class="brand-txt"><span class="name">HMG 网关</span><span class="ver" title="${hmgEsc(HMG_VERSION)}">${hmgEsc(HMG_VERSION)}</span></div></div>
+    <nav class="hmg-nav" aria-label="网关管理">${HMG_NAV.map(n => `
+      <a class="nav-item${n.id === page ? " on" : ""}" data-nav="${n.id}" href="${n.href}" title="${hmgEsc(n.label)}" aria-label="${hmgEsc(n.label)}"${n.id === page ? ' aria-current="page"' : ""}>${HMG_ICONS[n.icon]}<span class="lb">${hmgEsc(n.label)}</span></a>`).join("")}
+    </nav>
+    <div class="hmg-side-foot">
+      <button type="button" class="pill-key">${HMG_ICONS.keys}<span class="pk-t">管理密码</span></button>
+      <button type="button" class="theme-btn" onclick="hmgToggleTheme()">${themeIcon}<span class="theme-label">主题</span></button>
+    </div>`;
+  bar.innerHTML = `
+    <button type="button" class="btn btn-ghost" id="hmg-burger" aria-label="菜单" title="菜单" aria-expanded="false" aria-controls="hmg-sidebar">${HMG_ICONS.menu}</button>
+    <span class="logo" aria-hidden="true">${HMG_BRAND_MARK}</span>
+    <span class="name">HMG 网关</span>
+    <button type="button" class="theme-btn" onclick="hmgToggleTheme()">${themeIcon}</button>`;
+  hmgSyncThemeButtons();
+  hmgKeyPill();
+  hmgTrackCardLight(main);
+
+  const burger = bar.querySelector("#hmg-burger");
+  const activeLink = sb.querySelector(".nav-item.on") || sb.querySelector(".nav-item");
+  const mobile = window.matchMedia("(max-width: 767px)");
+  function setDrawer(open, restoreFocus = true) {
+    document.body.classList.toggle("drawer-open", open);
+    burger.setAttribute("aria-expanded", String(open));
+    sb.inert = mobile.matches && !open;
+    main.inert = open;
+    if (open) activeLink.focus({ preventScroll: true });
+    else if (restoreFocus && mobile.matches) burger.focus({ preventScroll: true });
+  }
+  setDrawer(false, false);
+  burger.onclick = () => setDrawer(burger.getAttribute("aria-expanded") !== "true");
+  mask.onclick = () => setDrawer(false);
+  sb.querySelector(".pill-key").onclick = () => {
+    if (mobile.matches) setDrawer(false);
+    hmgChangeKey();
+  };
+  mobile.addEventListener("change", () => setDrawer(false, false));
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && burger.getAttribute("aria-expanded") === "true") setDrawer(false);
+  });
+  window.addEventListener("pagehide", () => setDrawer(false, false));
+
+  /* 只在指向或聚焦下一页时预取文档。 */
+  sb.querySelectorAll(".hmg-nav a.nav-item:not([aria-current])").forEach(a => {
+    const prefetch = () => {
+      if (a.dataset.pf === "1") return;
+      a.dataset.pf = "1";
+      const link = document.createElement("link");
+      link.rel = "prefetch"; link.href = a.href; link.as = "document";
+      document.head.appendChild(link);
+    };
+    a.addEventListener("pointerenter", prefetch, { once: true });
+    a.addEventListener("focus", prefetch, { once: true });
+  });
 }
-
-/* ── v2.17.29 玻璃高光跟随指针 ───────────────────────────────────
-   参考实现：designbookmark.com/motion 的 ticket.css —— 卡片上一层
-   radial-gradient(240px circle at var(--gx) var(--gy), rgba(255,255,255,.22), transparent 60%)
-   配 mix-blend-mode:screen；指针移动时镜面高光跟着走，玻璃因此「活」起来。
-   实现要点（与参考实现同构，但按本项目的性能纪律收紧）：
-   ① JS 只写两个 CSS 变量 --gx/--gy（像素坐标），不碰样式表、不重建渐变；
-      用像素而非百分比——侧栏 220px 宽、顶栏全宽、遮罩全屏，
-      百分比会让同一组坐标在不同尺寸的玻璃面上错位；
-   ② rAF 节流：pointermove 事件再密，每帧最多写一次变量，避免逐事件重排；
-   ③ 变量写在 :root 上，各玻璃面共享同一组屏幕坐标；
-   ④ 无指针设备（触屏/无 hover）不挂监听；prefers-reduced-motion 下不跟随。
-   ⑤ 光斑层是纯 CSS（.hmg-sheen），JS 每帧只写两个变量 + 切一个 class，
-      不做逐帧样式计算；无指针设备不渲染该层（CSS display:none）。 */
-(function () {
-  const fine = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!fine || reduce) return;                       // 触屏/减动效：不跟随
-
-  let raf = 0, px = 0, py = 0, active = false;
-  const root = document.documentElement;
-  let sheens = [];                                   // 缓存节点，避免每帧 querySelectorAll
-
-  function refreshSheens() {
-    sheens = Array.prototype.slice.call(document.querySelectorAll(".hmg-sheen"));
-  }
-  function apply() {
-    raf = 0;
-    root.style.setProperty("--gx", px.toFixed(1) + "px");
-    root.style.setProperty("--gy", py.toFixed(1) + "px");
-    // 弹窗关闭后其光斑节点已被移除，清掉失效引用（isConnected 过滤）
-    for (const el of sheens) if (el.isConnected) el.classList.toggle("on", active);
-  }
-  function onMove(e) {
-    px = e.clientX; py = e.clientY;
-    active = true;
-    if (!raf) raf = requestAnimationFrame(apply);
-  }
-  function onLeave() { active = false; if (!raf) raf = requestAnimationFrame(apply); }
-
-  window.addEventListener("pointermove", onMove, { passive: true });
-  document.addEventListener("pointerleave", onLeave, { passive: true });
-  window.addEventListener("blur", onLeave);
-  window.hmgRefreshSheens = refreshSheens;          // 弹窗遮罩等动态插入的玻璃面登记
-  refreshSheens();
-})();
 
 /* v2.17.12：静态 HTML 宿主的图标注入——<button data-icon="refresh">文案</button> 首插线性 SVG（保持 HMG_ICONS 单源）；
    动态渲染的内容直接用 ${HMG_ICONS.x} 插值，不走此通道。 */

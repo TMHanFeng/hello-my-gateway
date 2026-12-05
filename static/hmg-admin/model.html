@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>模型管理 · HMG Admin</title>
 <script>
 /* 主题引导：渲染前定 data-theme，防闪白（跟随系统 → localStorage 手动值优先） */
@@ -16,20 +16,23 @@
 <link rel="stylesheet" href="/hmg-admin/assets/hmg.css?v=__GATEWAY_VERSION__">
 <style>
 /* ── 本页私有：供应商/模型卡片与移植表单原子（跨页共用部分在 hmg.css） ── */
-.provider-card { padding: 14px 16px 8px; position: relative; }
+.provider-card { padding: 16px; position: relative; }
 /* v2.17.15（§20 P1-3）：3px 左侧身份色条——颜色承担分组功能，扫视整页按色分区，不再只是头像上的邮票 */
 .provider-card.pc-hue-0::before, .provider-card.pc-hue-1::before, .provider-card.pc-hue-2::before, .provider-card.pc-hue-3::before,
 .provider-card.pc-hue-4::before, .provider-card.pc-hue-5::before, .provider-card.pc-hue-6::before, .provider-card.pc-hue-7::before {
-  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; opacity: .7; border-radius: inherit; pointer-events: none;
+  content: ""; position: absolute; left: 0; top: 16px; height: 32px; width: 3px;
+  opacity: .75; border-radius: 0 3px 3px 0; pointer-events: none;
 }
 .provider-card.pc-hue-0::before { background: var(--hue0); } .provider-card.pc-hue-1::before { background: var(--hue1); }
 .provider-card.pc-hue-2::before { background: var(--hue2); } .provider-card.pc-hue-3::before { background: var(--hue3); }
 .provider-card.pc-hue-4::before { background: var(--hue4); } .provider-card.pc-hue-5::before { background: var(--hue5); }
 .provider-card.pc-hue-6::before { background: var(--hue6); } .provider-card.pc-hue-7::before { background: var(--hue7); }
 .provider-head {
-  display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 4px;
-  padding-bottom: 10px; border-bottom: 1px solid var(--hairline);
+  display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
 }
+.provider-head > .grow { max-width: 100%; }
+.provider-head .card-title { overflow-wrap: anywhere; }
+.provider-head .hmg-av-sm { width: 30px; height: 30px; }
 .card-sub { color: var(--ink-subtle); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
 /* v2.17.12：供应商 URL 单行截断 + title 保全量（§16.5：长 URL 曾断在连字符处打乱行节奏；§15 既定解法） */
 .card-sub.sub-clip { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: nowrap; }
@@ -38,12 +41,16 @@
 .provider-card:hover > .provider-head .drag-handle, .model-row:hover .drag-handle { opacity: 1; }
 .model-row {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 9px 8px; margin: 0 -8px; border-radius: 8px;
+  padding: 8px 12px; min-height: 44px;
+  background: var(--wash); border: 1px solid var(--hairline); border-bottom: 0;
   transition: background-color 130ms ease;
 }
-.model-row + .model-row { border-top: 1px solid var(--hairline); }   /* 圆角盒上的 border-top 两端自然内缩 = inset 分隔线 */
-.model-row:hover { background: var(--wash); }
-.model-row:active { background: var(--surface-2); }
+.provider-head + .model-row { border-radius: var(--r-md) var(--r-md) 0 0; }
+.model-row:last-of-type { border-radius: 0 0 var(--r-md) var(--r-md); border-bottom: 1px solid var(--hairline); }
+.provider-head + .model-row:last-of-type { border-radius: var(--r-md); }
+.model-row:hover, .model-row:focus-within { background: var(--inset-glass); }
+.model-row:active { background: var(--acc-tint); }
+.model-row [class="badge"] { background: var(--surface-3); }
 .model-row .m-info { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 /* v2.17.15（§20 P2-6）：徽章包进 m-tags——桌面 display:contents 与旧 DOM 完全同构；≤1199 徽章独立成行横向滚，行高不再被 pill 折行撑爆 */
 .m-tags { display: contents; }
@@ -102,7 +109,7 @@
   transition: border-color 130ms ease, background-color 130ms ease;
 }
 .opt:hover { border-color: var(--hairline-strong); }
-.opt:has(input:checked) { border-color: rgba(94, 106, 210, .55); background: var(--acc-tint); }
+.opt:has(input:checked) { border-color: var(--accent); background: var(--acc-tint); }
 .opt input { accent-color: var(--accent); margin-top: 2px; flex: none; }
 .opt b { color: var(--ink); display: block; font-size: 13px; }
 .cost-gear {
@@ -119,8 +126,61 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
 .hint b { color: var(--ink); }
 .rsn { font-size: 11.5px; }
 @media (max-width: 767px) {
-  .opt-grid { grid-template-columns: 1fr; }
-  .m-actions { margin-left: 0; width: 100%; }
+  .provider-card { padding: 12px; }
+  .provider-head > .grow { flex-basis: 100%; min-width: 0 !important; }
+  .provider-head > .row { gap: 4px 6px; }
+  .provider-head > .row > .ic-btn { min-width: 44px; }
+  .pq-inline { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+  .pqi-item { display: inline-block; min-width: 0; margin-left: 0; }
+  .pq-refresh { width: 32px; height: 32px; margin-left: 0; }
+  .pq-refresh::before { inset: -6px; }
+  .model-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; padding: 10px 8px; animation: none !important; }
+  .model-row > .drag-handle { margin-top: 2px; opacity: .75; }
+  .model-row .m-info { display: grid; gap: 4px; }
+  .model-row .model-name, .model-row .model-id { max-width: none; }
+  .model-row .model-name { grid-row: 1; font-size: 14px; }
+  .m-tags { flex-wrap: wrap; overflow: visible; gap: 4px; }
+  .m-tags > [onclick] { position: relative; min-height: 28px; }
+  .m-tags > [onclick]::before { content: ""; position: absolute; inset: -8px -2px; }
+  .m-actions { grid-column: 2; margin-left: 0; gap: 4px; }
+  .f2, .f3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .opt-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .f2, .f3 { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+
+/* 桌面交互反馈：拖拽入口、行内操作和选项使用轻量过渡。 */
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .model-row {
+    transition: background-color 160ms ease, box-shadow 160ms ease;
+  }
+  .model-row:hover, .model-row:focus-within {
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .provider-head .drag-handle, .model-row .drag-handle {
+    transition: opacity 160ms ease, color 160ms ease, transform 160ms ease;
+  }
+  .provider-card:hover > .provider-head .drag-handle, .model-row:hover .drag-handle {
+    color: var(--acc-ink);
+    transform: translateX(2px);
+  }
+  .provider-card.dragging, .model-row.dragging { cursor: grabbing !important; }
+  .pq-refresh:not(.spin), .cost-gear {
+    transition: color 160ms ease, background-color 160ms ease,
+      border-color 160ms ease, transform 160ms ease;
+  }
+  .pq-refresh:not(.spin):hover, .cost-gear:hover { transform: translateY(-1px); }
+  .pq-refresh:not(.spin):active, .cost-gear:active { transform: scale(.94); }
+  .cost-gear[data-motion="settings"] > svg { transition: transform var(--t2) var(--ease-out); }
+  .cost-gear[data-motion="settings"]:hover > svg { transform: rotate(36deg); }
+  .cost-gear[data-motion="settings"]:active > svg { transform: rotate(20deg) scale(.9); }
+  .opt { transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease; }
+  .opt:hover, .opt:focus-within { box-shadow: inset 0 0 0 1px var(--focus-ring); }
+  .m-tags [onclick] {
+    transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  }
+  .m-tags [onclick]:hover { background: var(--acc-tint); border-color: var(--accent); }
 }
 </style>
 </head>
@@ -130,11 +190,11 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
 <div id="hmg-drawermask"></div>
 <main class="hmg-main">
   <div class="page-head">
-    <h1>模型管理</h1><span class="sub" title="注册模型接口与供应商；同名模型自动归入大池子统一调度">注册模型接口与供应商；同名模型自动归入大池子统一调度</span><span class="sp"></span>
+    <h1>模型管理</h1><span class="sub" title="注册模型接口与供应商；同名模型自动归入大池子统一调度">注册模型接口与供应商；同名模型自动归入大池子统一调度</span>
     <div class="toolbar">
-      <button class="btn btn-ghost" onclick="grpOpenSettings()" title="分组收纳设置（模型管理 / 模型池）">分组</button>
-      <button class="btn btn-secondary" onclick="showAddProvider()">＋ 添加供应商</button>
-      <button class="btn btn-primary" onclick="showAdd()">＋ 添加模型</button>
+      <button data-motion="settings" data-icon="cog" class="btn btn-ghost" onclick="grpOpenSettings()" title="分组收纳设置（模型管理 / 模型池）">分组</button>
+      <button data-motion="add" data-icon="plus" class="btn btn-secondary" onclick="showAddProvider()">添加供应商</button>
+      <button data-motion="add" data-icon="plus" class="btn btn-primary" onclick="showAdd()">添加模型</button>
     </div>
   </div>
   <div id="models-list" class="stagger"><div class="empty">加载中…</div></div>
@@ -212,9 +272,9 @@ async function loadModels() {
         </div>
         <div class="row wrap">
           ${grpOn ? `<button class="btn btn-ghost btn-sm ic-btn" title="分组收纳" onclick="grpAssignMenu(event,'providerGroups','${jsq(p.id)}')">${HMG_ICONS.folder}</button>` : ""}
-          <button class="btn btn-ghost btn-sm" onclick="editProvider('${jsq(p.id)}')">编辑</button>
-          <button class="btn btn-ghost btn-sm danger-hover" onclick="delProvider('${jsq(p.id)}')">删除</button>
-          <button class="btn btn-secondary btn-sm" onclick="showAddUnder('${jsq(p.id)}')">＋ 添加模型</button>
+          <button data-motion="edit" class="btn btn-ghost btn-sm" onclick="editProvider('${jsq(p.id)}')">${HMG_ICONS.edit} 编辑</button>
+          <button data-motion="delete" class="btn btn-ghost btn-sm danger-hover" onclick="delProvider('${jsq(p.id)}')">${HMG_ICONS.trash} 删除</button>
+          <button data-motion="add" class="btn btn-secondary btn-sm" onclick="showAddUnder('${jsq(p.id)}')">${HMG_ICONS.plus} 添加模型</button>
         </div>
       </div>
       ${pmodels.map((m, i2) => modelRowHTML(m, i2, animRow, p.protocol || "openai")).join("") || '<div class="hint" style="padding:6px 2px">该供应商下暂无模型。</div>'}
@@ -328,9 +388,9 @@ function modelRowHTML(m, i, animate = true, provProtocol = null) {
       ${latTag(m.id)}</span>
     </div>
     <div class="m-actions">
-      <button class="btn btn-ghost btn-sm" onclick="speedOne('${jsq(m.id)}')">${HMG_ICONS.bolt} 测速</button>
-      <button class="btn btn-ghost btn-sm" onclick="editModel('${jsq(m.id)}')">编辑</button>
-      <button class="btn btn-ghost btn-sm danger-hover" onclick="delModel('${jsq(m.id)}')">删除</button>
+      <button data-motion="test" class="btn btn-ghost btn-sm" onclick="speedOne('${jsq(m.id)}')">${HMG_ICONS.bolt} 测速</button>
+      <button data-motion="edit" class="btn btn-ghost btn-sm" onclick="editModel('${jsq(m.id)}')">${HMG_ICONS.edit} 编辑</button>
+      <button data-motion="delete" class="btn btn-ghost btn-sm danger-hover" onclick="delModel('${jsq(m.id)}')">${HMG_ICONS.trash} 删除</button>
     </div>
   </div>`;
 }
@@ -374,8 +434,9 @@ async function testConnectivity() {
   if (!api_key) { toast("请填写 API Key", "err"); return; }
   if (!model_name) { toast("请填写模型名称", "err"); return; }
   const btn = document.getElementById("m-test-btn");
-  const orig = btn.textContent;
-  btn.disabled = true; btn.textContent = "测试中…";
+  const label = btn.querySelector("span");
+  const originalLabel = label.textContent;
+  btn.disabled = true; label.textContent = "测试中…";
   try {
     const result = await api("/admin/test_model", {
       method: "POST",
@@ -391,7 +452,7 @@ async function testConnectivity() {
       toast(`✕ ${r.error || r.status} · ${r.latency_ms}ms`, "err");
     }
   } finally {
-    btn.disabled = false; btn.textContent = orig;
+    btn.disabled = false; label.textContent = originalLabel;
   }
 }
 
@@ -413,7 +474,7 @@ function pformHtml() {
       <label>代理地址（可选）</label>
       <div class="row">
         <input name="proxy_url" class="inp" placeholder="http://127.0.0.1:7890" title="部分国外模型的供应商可配置 VPN/clash 代理；留空则直连" oninput="onProxyInput(this)">
-        <button type="button" class="btn btn-ghost btn-sm" id="proxy-test-btn" disabled onclick="testProviderProxy()" title="通过代理请求 BaseURL 测延迟，并读取 Clash 当前节点">${HMG_ICONS.search} 连接测试</button>
+        <button data-motion="test" type="button" class="btn btn-ghost btn-sm" id="proxy-test-btn" disabled onclick="testProviderProxy()" title="通过代理请求 BaseURL 测延迟，并读取 Clash 当前节点">${HMG_ICONS.search} 连接测试</button>
       </div>
       <span id="proxy-test-result" class="th-hint"></span>
     </div>
@@ -423,7 +484,7 @@ function pformHtml() {
       <div class="row wrap" style="margin-bottom:10px">
         <label class="switch" title="开启后随「保存」创建/更新绑定并立即查询；取消勾选随保存停用"><input type="checkbox" id="pqq-on" onchange="pqOnToggle()"><i></i></label>
         <span class="hint" style="margin:0" id="pqq-state"></span>
-        <button type="button" class="btn btn-ghost btn-sm" id="pqq-del" style="display:none" onclick="pqDeleteFromEdit()" title="解除绑定并删除历史记录">${HMG_ICONS.trash}</button>
+        <button data-motion="delete" type="button" class="btn btn-ghost btn-sm" id="pqq-del" style="display:none" onclick="pqDeleteFromEdit()" title="解除绑定并删除历史记录">${HMG_ICONS.trash}</button>
       </div>
       <div id="pqq-fields" style="display:none">
         <div class="fg"><label>获取方式</label><select id="pqq-mode" class="inp" onchange="pqModeChange()"><option value="auto">自动参数获取（内置平台）</option><option value="custom">自定义获取（脚本）</option></select></div>
@@ -444,7 +505,7 @@ function pformHtml() {
     </div>
     <div class="modal-actions">
       <button type="button" class="btn btn-ghost" onclick="provModal.close()">取消</button>
-      <button type="submit" class="btn btn-primary">保存</button>
+      <button type="submit" class="btn btn-primary" data-motion="save">${HMG_ICONS.check} 保存</button>
     </div>
   </form>`;
 }
@@ -807,21 +868,21 @@ function mformHtml() {
       <label class="opt"><input type="checkbox" name="json_output" id="f-json-output"><span><b>支持 JSON 格式输出</b>请求带 response_format(json) 时只路由到勾选的模型</span></label>
       <label class="opt"><input type="checkbox" name="smart_estimate" id="f-smart-estimate" onchange="onSmartToggle()"><span><b>智能估算超时</b>按 token 量动态计算总超时，忽略手动秒数</span></label>
       <label class="opt" id="f-headroom-opt" style="display:none"><input type="checkbox" name="headroom" id="f-headroom"><span><b>Headroom 上下文压缩</b>该模型接单时自动压缩出站大块工具输出省 token（服务端需装 headroom-ai，未装自动旁路）</span></label>
-      <label class="opt" style="position:relative;padding-right:36px"><input type="checkbox" name="cost_enabled" id="f-cost-enabled"><span><b>缓存 Token 计费统计</b>记录该模型调用的缓存命中 / 未命中 / 输出 token，用量统计卡片出现「预估费用」入口（付费模型固定显示），可自定义三者价格与高峰期时段</span><button type="button" class="cost-gear" title="直接打开设置与计费界面：配置单价与高峰期分段计价" onclick="openCostSettings(event)">${HMG_ICONS.cog}</button></label>
+      <label class="opt" style="position:relative;padding-right:36px"><input type="checkbox" name="cost_enabled" id="f-cost-enabled"><span><b>缓存 Token 计费统计</b>记录该模型调用的缓存命中 / 未命中 / 输出 token，用量统计卡片出现「预估费用」入口（付费模型固定显示），可自定义三者价格与高峰期时段</span><button type="button" class="cost-gear" data-motion="settings" title="直接打开设置与计费界面：配置单价与高峰期分段计价" onclick="openCostSettings(event)">${HMG_ICONS.cog}</button></label>
     </div>
     <div id="smart-live" class="hidden" style="font-size:12px;color:var(--ink-muted);margin-bottom:13px;line-height:1.6"></div>
     <div class="fg" id="reasoning-map-fg"><label>思考映射 reasoning_map（JSON，可选）：统一档位 off/minimal/low/medium/high/max → 透传上游的请求体片段；留空 = 不注入（embedding/rerank 模型不适用）</label><textarea name="reasoning_map" rows="5" class="inp mono" placeholder='{"off": {"thinking": {"type": "disabled"}}, "medium": {"thinking": {"type": "enabled"}}}'></textarea><div id="reasoning-probe-strip" style="margin-top:6px"></div></div>
     <div class="modal-actions">
-      <button type="button" class="btn btn-ghost" id="m-test-btn" onclick="testConnectivity()">测试连接</button>
+      <button type="button" class="btn btn-ghost" id="m-test-btn" data-motion="test" onclick="testConnectivity()">${HMG_ICONS.bolt}<span>测试连接</span></button>
       <span class="right"><button type="button" class="btn btn-secondary" onclick="modelModal.close()">取消</button>
-      <button type="submit" class="btn btn-primary" id="model-submit-btn">添加</button></span>
+      <button type="submit" class="btn btn-primary" id="model-submit-btn" data-motion="save">${HMG_ICONS.check}<span>添加</span></button></span>
     </div>
   </form>`;
 }
 function showAdd() {
   editingId = null;
   modelModal = HMG.modal({ title: "添加模型", body: mformHtml(), wide: true, maskClose: false });
-  document.getElementById("model-submit-btn").textContent = "添加";
+  document.querySelector("#model-submit-btn span").textContent = "添加";
   document.getElementById("mform").gift_grant_cap.value = 5000000;
   const _jdef = document.getElementById("f-json-output"); if (_jdef) _jdef.checked = true;
   document.getElementById("f-model-id").disabled = false;
@@ -832,7 +893,7 @@ function showAdd() {
 async function showAddUnder(pid) {
   editingId = null;
   modelModal = HMG.modal({ title: "在供应商下添加模型", body: mformHtml(), wide: true, maskClose: false });
-  document.getElementById("model-submit-btn").textContent = "添加";
+  document.querySelector("#model-submit-btn span").textContent = "添加";
   document.getElementById("mform").gift_grant_cap.value = 5000000;
   const _jdef = document.getElementById("f-json-output"); if (_jdef) _jdef.checked = true;
   document.getElementById("f-model-id").disabled = false;
@@ -901,7 +962,7 @@ async function editModel(id) {
   if (!m) return;
   editingId = id;
   modelModal = HMG.modal({ title: "编辑模型", body: mformHtml(), wide: true, maskClose: false });
-  document.getElementById("model-submit-btn").textContent = "保存";
+  document.querySelector("#model-submit-btn span").textContent = "保存";
   const f = document.getElementById("mform");
   f.id.value = m.id; f.name.value = m.name; f.provider.value = m.provider || "openai";
   f.base_url.value = m.base_url || ""; f.api_key.value = m.api_key || "";
@@ -1004,7 +1065,7 @@ async function renderReasoningStrip(modelId, opts = {}) {
     strip.innerHTML = '<div id="reasoning-probe-text" class="hint" style="margin-bottom:4px">探测结论加载中…</div>'
       + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px">'
       + `<button type="button" class="btn btn-ghost btn-sm" id="reasoning-fill-btn" onclick="fillReasoningSuggestion()">${HMG_ICONS.download} 填入建议</button>`
-      + `<button type="button" class="btn btn-ghost btn-sm" id="reasoning-probe-btn" onclick="reprobeReasoning()">${HMG_ICONS.refresh} 重新探测</button>`
+      + `<button data-motion="refresh" type="button" class="btn btn-ghost btn-sm" id="reasoning-probe-btn" onclick="reprobeReasoning()">${HMG_ICONS.refresh}<span>重新探测</span></button>`
       + '<button type="button" class="btn btn-ghost btn-sm" onclick="renderReasoningStrip(editingId, {force:true})" title="重新拉取探测结论（纯本地缓存，不发上游请求）">⟳</button>'
       + '<span id="reasoning-probe-status" class="hint"></span></div>';
     strip.dataset.built = "1";
@@ -1034,7 +1095,7 @@ async function renderReasoningStrip(modelId, opts = {}) {
   const fillBtn = document.getElementById("reasoning-fill-btn");
   if (fillBtn) fillBtn.disabled = !(rec && rec.suggested);
   const probeBtn = document.getElementById("reasoning-probe-btn");
-  if (probeBtn) { probeBtn.disabled = false; probeBtn.textContent = "🔄 重新探测"; }
+  if (probeBtn) { probeBtn.disabled = false; probeBtn.querySelector("span").textContent = "重新探测"; }
   const status = document.getElementById("reasoning-probe-status");
   if (rec && rec.suggested && !reasoningTouched) {
     const f = document.getElementById("mform");
@@ -1061,10 +1122,10 @@ async function reprobeReasoning() {
   if (!editingId) return;
   const btn = document.getElementById("reasoning-probe-btn");
   const status = document.getElementById("reasoning-probe-status");
-  if (btn) { btn.disabled = true; btn.textContent = "探测中…"; }
+  if (btn) { btn.disabled = true; btn.querySelector("span").textContent = "探测中…"; }
   if (status) status.textContent = "向云端发探测请求（约 30~60 秒）…";
   const r = await api("/admin/reasoning/probe", { method: "POST", body: JSON.stringify({ model_id: editingId }) });
-  if (btn) { btn.disabled = false; btn.textContent = "🔄 重新探测"; }
+  if (btn) { btn.disabled = false; btn.querySelector("span").textContent = "重新探测"; }
   if (!r) { if (status) status.textContent = ""; return; }
   if (status) status.textContent = "重测已开始，完成后点「⟳」刷新结论";
   toast("后台重测已开始", "ok");

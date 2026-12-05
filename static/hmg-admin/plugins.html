@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>插件中心 · HMG Admin</title>
 <script>
 /* 主题引导：渲染前定 data-theme，防闪白（跟随系统 → localStorage 手动值优先） */
@@ -16,55 +16,95 @@
 <link rel="stylesheet" href="/hmg-admin/assets/hmg.css?v=__GATEWAY_VERSION__">
 <style>
 /* ── 本页私有：插件卡片网格 ── */
-.pc-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.pc-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
 .pc-card {
-  /* v2.17.30：卡片玻璃化——令牌与 backdrop-filter 统一在 hmg.css 单源，本页只引用 */
-  background: var(--card-glass); border: 1px solid var(--hairline); border-radius: 12px; padding: 16px;
-  display: flex; flex-direction: column; gap: 8px; position: relative;
-  box-shadow: var(--edge), var(--shadow-card);
-  -webkit-backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));
-  backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));
-  transition: background-color 200ms cubic-bezier(.23,1,.32,1), border-color 200ms cubic-bezier(.23,1,.32,1);
-  animation: hmgIn .36s cubic-bezier(.23,1,.32,1) backwards;   /* pc-grid 网格自身非 stagger，入场级差由 nth-child 补 */
+  background: var(--card-glass); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 16px;
+  background-image: var(--glass-sheen);
+  display: flex; flex-direction: column; gap: 8px; position: relative; min-width: 0;
+  box-shadow: var(--shadow-card);
 }
-.pc-grid > *:nth-child(2) { animation-delay: 40ms; }
-.pc-grid > *:nth-child(3) { animation-delay: 80ms; }
-.pc-grid > *:nth-child(n+4) { animation-delay: 120ms; }
 .pc-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 /* v2.17.28（§审计）：插件卡图标位原样渲染 manifest 的 emoji，字形跨平台不一致 =
    排版不确定性，且与全站线性 SVG 语言割裂。改为固定尺寸图标位 + 线性 SVG 映射，
    manifest 本身不动（老面板 index/hfadmin 显示保持原样）。 */
-.pc-icon { font-size: 20px; display: inline-flex; align-items: center; justify-content: center;
-           width: 22px; height: 22px; flex: none; color: var(--ink-subtle); }
-.pc-icon svg { width: 20px; height: 20px; }
+.pc-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px;
+           flex: none; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--surface-2); color: var(--ink-muted); }
+.pc-head:has(.switch input:checked) .pc-icon {
+  background-image: linear-gradient(rgb(var(--section-rgb) / .19), rgb(var(--section-rgb) / .19));
+  border-color: var(--hairline-strong);
+  color: var(--ok-ink);
+}
+.pc-icon svg { width: 18px; height: 18px; }
 .pc-icon .pc-emoji { font-size: 17px; line-height: 1; }
-.pc-head b { font-size: 14.5px; }
+.pc-head b { font-size: 14.5px; min-width: 0; overflow-wrap: anywhere; }
 .pc-head .switch { margin-left: auto; }
-.pc-desc { font-size: 12.5px; color: var(--ink-muted); line-height: 1.6; }
-.pc-meta { font-size: 11.5px; color: var(--ink-tertiary); }
-.pc-hint { font-size: 12px; color: var(--accent-hover); background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 6px; padding: 5px 8px; }
-.pc-actions { display: flex; gap: 8px; margin-top: 2px; }
-.pc-add { border-style: dashed; align-items: center; justify-content: center; text-align: center; cursor: pointer; color: var(--ink-subtle); font-size: 14px; gap: 6px; flex-direction: row; flex-wrap: wrap; }
+.pc-desc { font-size: 13px; color: var(--ink-muted); line-height: 1.6; overflow-wrap: anywhere; margin-block: 2px 4px; }
+.pc-meta { font-size: 12px; color: var(--ink-subtle); overflow-wrap: anywhere; }
+.pc-hint { font-size: 12px; color: var(--acc-ink); background: var(--acc-tint); border-radius: var(--r-sm); padding: 5px 8px; overflow-wrap: anywhere; }
+.pc-actions {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px;
+  margin-top: auto; padding: 8px 10px;
+  background: var(--inset-glass);
+  border: 1px solid var(--hairline); border-radius: var(--r-md);
+}
+.pc-add {
+  border-style: dashed; background: var(--inset-glass); box-shadow: none;
+  align-content: center; align-items: center; justify-content: center; text-align: center;
+  color: var(--ink-muted); font-size: 14px; gap: 6px; flex-direction: row; flex-wrap: wrap; min-height: 112px;
+}
 .pc-add svg { width: 16px; height: 16px; flex: none; }
-.pc-add:hover { background: var(--surface-2); color: var(--ink); }
-.pc-add span { font-size: 11.5px; color: var(--ink-tertiary); flex: 1 1 100%; }
+.pc-add:focus-visible { border-color: var(--accent); color: var(--ink); }
+.pc-add:active { border-color: var(--accent); background: var(--acc-tint); color: var(--ink); }
+.pc-add span { font-size: 12px; color: var(--ink-subtle); flex: 1 1 100%; overflow-wrap: anywhere; }
 .pc-row { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--hairline); font-size: 13px; }
 .pc-row:last-child { border-bottom: none; }
 .pc-pool-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .pc-pool-item { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--hairline); border-radius: 6px; padding: 5px 10px; font-size: 13px; cursor: pointer; min-height: 32px; }
 .pc-pool-item input { accent-color: var(--accent); }
+.pc-pool-item:has(input:checked) { border-color: var(--accent); background-color: var(--acc-tint); }
+.pc-pool-item:has(input:disabled) { color: var(--ink-subtle); cursor: not-allowed; }
+.pc-pool-item:has(input:focus-visible), .hr-radio:has(input:focus-visible) { border-color: var(--accent); }
 .pc-slider { display: flex; align-items: center; gap: 10px; }
 .pc-slider input[type="range"] { flex: 1; accent-color: var(--accent); }
 .pc-slider-val { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; color: var(--accent-hover); font-weight: 600; }
 .hr-radio { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--hairline); border-radius: 8px; padding: 10px 12px; cursor: pointer; font-size: 12.5px; }
 .hr-radio input { accent-color: var(--accent); margin-top: 2px; }
-.hr-radio.on { border-color: var(--accent); }
+.hr-radio.on,
+:is(.hr-radio, .pc-pool-item:not(:has(input:disabled))):active {
+  border-color: var(--accent); background-color: var(--acc-tint);
+}
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .pc-add:hover:not(:active) {
+    background: var(--inset-glass), var(--acc-tint); border-color: var(--accent); color: var(--ink);
+    box-shadow: var(--shadow-card);
+  }
+  :is(.pc-pool-item:not(:has(input:disabled)), .hr-radio):hover:not(:active) {
+    border-color: var(--accent); background-color: var(--acc-tint);
+  }
+}
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .pc-add { transition: border-color var(--t1) ease, color var(--t1) ease; }
+  .pc-add[data-motion="add"] > svg { transition: transform var(--t2) var(--ease-out); }
+  .pc-add[data-motion="add"]:hover:not(:active) > svg { transform: rotate(28deg) scale(1.18); }
+  .pc-add[data-motion="add"]:active > svg { transform: scale(.9); }
+  :is(.pc-pool-item, .hr-radio) { transition: border-color var(--t1) ease, background-color var(--t1) ease; }
+}
 .hr-radio-title { display: block; font-size: 13px; font-weight: 500; color: var(--ink); }
 .hr-radio-desc { display: block; color: var(--ink-subtle); margin-top: 2px; line-height: 1.5; }
 .hr-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--hairline); }
 .hr-row-label { font-size: 13.5px; font-weight: 500; }
 .hr-row-desc { font-size: 12px; color: var(--ink-subtle); margin-top: 3px; line-height: 1.6; }
 pre.codeblock { background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 8px; padding: 12px; font-size: 11.5px; line-height: 1.6; overflow: auto; white-space: pre; font-family: ui-monospace, Consolas, monospace; }
+@media (max-width: 767px) {
+  .pc-grid { grid-template-columns: minmax(0, 1fr); }
+  .pc-head { position: relative; min-height: 44px; padding-right: 48px; }
+  .pc-head .switch { position: absolute; top: 0; right: 0; }
+  .pc-row { flex-wrap: wrap; }
+  .pc-row b, .pc-pool-item, .hr-row-label { overflow-wrap: anywhere; min-width: 0; }
+  .pc-pool-item { max-width: 100%; min-height: 44px; }
+  .pc-slider { flex-wrap: wrap; }
+  .pc-slider input[type="range"] { min-width: 0; }
+}
 </style>
 </head>
 <body data-page="plugins">
@@ -73,9 +113,9 @@ pre.codeblock { background: var(--surface-2); border: 1px solid var(--hairline);
 <div id="hmg-drawermask"></div>
 <main class="hmg-main">
   <div class="page-head">
-    <h1>插件中心</h1><span class="sub" title="网关选配功能以插件形式热插拔：启用 / 停用 / 改配置即时生效（无需重启）；未启用的插件完全旁路">网关选配功能以插件形式热插拔，启用 / 停用 / 改配置即时生效</span><span class="sp"></span>
+    <h1>插件中心</h1><span class="sub" title="网关选配功能以插件形式热插拔：启用 / 停用 / 改配置即时生效（无需重启）；未启用的插件完全旁路">网关选配功能以插件形式热插拔，启用 / 停用 / 改配置即时生效</span>
     <div class="toolbar">
-      <button class="btn btn-secondary btn-sm" data-icon="refresh" onclick="scanPlugins()">扫描新插件</button>
+      <button data-motion="refresh" class="btn btn-secondary btn-sm" data-icon="refresh" onclick="scanPlugins()">扫描新插件</button>
       <button class="btn btn-ghost btn-sm" onclick="pcOpenHowto()">自定义插件指南</button>
     </div>
   </div>
@@ -98,7 +138,7 @@ async function loadPluginCenter() {
   PC_CACHE.forEach(p => { PC_STATE[p.id] = !!p.enabled; });
   const grid = document.getElementById("pc-grid");
   grid.innerHTML = PC_CACHE.map(pcCard).join("")
-    + '<div class="pc-card pc-add" onclick="pcOpenHowto()">' + HMG_ICONS.plus + ' 添加自定义插件…<span>manifest.json 丢进 app/plugins/installed/ 点「扫描」即接入</span></div>';
+    + '<button type="button" data-motion="add" class="pc-card pc-add" onclick="pcOpenHowto()">' + HMG_ICONS.plus + ' 添加自定义插件<span>将 manifest.json 放入 app/plugins/installed/ 后扫描</span></button>';
 }
 /* v2.17.28：emoji → 线性 SVG 映射（§13/§17.2 声称已全清，插件卡这一处是漏网） */
 const PC_ICON_MAP = { "🔀": HMG_ICONS.pSwitch, "🪴": HMG_ICONS.pCompress, "🧲": HMG_ICONS.pMagnet, "🧩": HMG_ICONS.pBlocks };
@@ -114,9 +154,9 @@ function pcCard(p) {
     + '<label class="switch" title="启用 / 停用（热生效，无需重启）"><input type="checkbox" ' + (p.enabled ? "checked" : "")
     + ' onchange="togglePlugin(\'' + jsq(p.id) + '\', this.checked)"><i></i></label></div>'
     + '<div class="pc-desc">' + esc(p.description || "") + "</div>"
-    + '<div class="pc-meta">v' + esc(p.version) + (p.author ? " · " + esc(p.author) : "") + " · " + (p.has_code ? "含代码" : "纯配置") + "</div>"
     + (p.ui_hint ? '<div class="pc-hint">' + esc(p.ui_hint) + "</div>" : "")
-    + `<div class="pc-actions"><button class="btn btn-ghost btn-sm" onclick="openPluginSettings('${jsq(p.id)}')">${HMG_ICONS.cog} 插件设置</button></div>`
+    + '<div class="pc-actions"><div class="pc-meta">v' + esc(p.version) + (p.author ? " · " + esc(p.author) : "") + " · " + (p.has_code ? "含代码" : "纯配置") + "</div>"
+    + `<button data-motion="settings" class="btn btn-ghost btn-sm" onclick="openPluginSettings('${jsq(p.id)}')">${HMG_ICONS.cog} 插件设置</button></div>`
     + "</div>";
 }
 async function togglePlugin(id, on) {
@@ -229,7 +269,7 @@ async function openHeadroomSettings() {
     footer: [
       { label: "节省统计", cls: "btn btn-ghost", onClick: () => showHeadroomStats() },
       { label: "关闭", cls: "btn btn-secondary", onClick: ({ close }) => close() },
-      { label: "保存（立即热生效）", cls: "btn btn-primary", onClick: () => saveHeadroomSettings() },
+      { label: "保存（立即热生效）", cls: "btn btn-primary", icon: "check", motion: "save", onClick: () => saveHeadroomSettings() },
     ],
   });
   document.getElementById("hr-en").checked = d.enabled;
@@ -285,7 +325,7 @@ async function openGenericSettings(id) {
     body: html,
     footer: [
       { label: "取消", cls: "btn btn-secondary", onClick: ({ close }) => close() },
-      { label: "保存（立即热生效）", cls: "btn btn-primary", onClick: () => savePluginConfig() },
+      { label: "保存（立即热生效）", cls: "btn btn-primary", icon: "check", motion: "save", onClick: () => savePluginConfig() },
     ],
   });
 }

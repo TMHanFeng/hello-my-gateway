@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>API 密钥 · HMG Admin</title>
 <script>
 /* 主题引导：渲染前定 data-theme，防闪白（跟随系统 → localStorage 手动值优先） */
@@ -16,33 +16,117 @@
 <link rel="stylesheet" href="/hmg-admin/assets/hmg.css?v=__GATEWAY_VERSION__">
 <style>
 /* ── 本页私有：密钥卡片与创建弹窗 ── */
-.key-secret { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--ink-muted); margin-top: 4px; overflow-wrap: anywhere; user-select: all; }
-.key-card .card-head { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+body[data-page="keys"] {
+  --key-card-fill: linear-gradient(118deg,
+    rgb(48 40 65 / var(--glass-opacity)), rgb(38 42 64 / var(--glass-opacity)) 48%,
+    rgb(38 53 74 / var(--glass-opacity)));
+  --key-well: linear-gradient(105deg,
+    rgb(34 31 52 / var(--glass-opacity)), rgb(32 43 59 / var(--glass-opacity)));
+  --key-edge: #41445d;
+  --key-control: #34354e;
+  --key-hero-opacity: max(.80, var(--glass-opacity));
+  --key-hero:
+    radial-gradient(ellipse at 12% 0%, rgb(139 96 190 / .28), transparent 64%),
+    linear-gradient(112deg, rgb(37 25 59 / var(--key-hero-opacity)), rgb(23 44 65 / var(--key-hero-opacity)));
+}
+:root[data-theme="light"] body[data-page="keys"] {
+  --key-card-fill: linear-gradient(118deg,
+    rgb(238 230 248 / var(--glass-opacity)), rgb(233 235 248 / var(--glass-opacity)) 47%,
+    rgb(220 231 244 / var(--glass-opacity)));
+  --key-well: linear-gradient(105deg,
+    rgb(227 220 240 / var(--glass-opacity)), rgb(216 227 241 / var(--glass-opacity)));
+  --key-edge: #ccd2e6;
+  --key-control: #f0edf7;
+}
+:root[data-theme="light"] .card.key-card {
+  --acc-ink: #414ba1; --err-ink: #a52d39; --ok-ink: #125f34;
+}
+.card.key-card {
+  --acc-ink: #b2baff; --err-ink: #ff9799;
+  background: var(--key-card-fill); border-color: var(--key-edge);
+  padding: 17px 18px; box-shadow: var(--edge), var(--shadow-card);
+}
+.key-card .card-head { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.key-card .card-title { font-size: 16px; line-height: 1.55; overflow-wrap: anywhere; }
+.key-card .card-title .hmg-av { margin-inline-end: 3px; }
+.key-card .card-head .row { gap: 5px; }
+.key-card .card-head .btn-ghost { background: var(--key-control); border-color: var(--key-edge); }
+.key-card .card-head .btn-ghost:hover { background: var(--surface-1); border-color: var(--hairline-strong); }
+.key-secret {
+  font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.55; color: var(--ink-muted);
+  margin-top: 6px; overflow-wrap: anywhere; user-select: all;
+}
+.key-card:not(.key-card-admin) .key-secret {
+  width: fit-content; max-width: 100%; padding: 3px 8px;
+  background: var(--key-well); border: 1px solid var(--key-edge); border-radius: var(--r-sm);
+}
+.card.key-card-admin {
+  --ink: #f8f3ff; --ink-muted: #e7e7fa; --ink-subtle: #e1dcf4;
+  --card-light: rgb(204 182 255 / .13);
+  background: var(--key-hero); border-color: #816da6; padding: 21px 20px;
+  color: var(--ink); box-shadow: inset 0 1px 0 rgba(240, 225, 255, .3), var(--shadow-card);
+}
+.key-card-admin .card-head { margin-bottom: 0; justify-content: space-between; }
+.key-card-admin .card-title { font-size: 18px; }
+.key-card-admin .card-head .badge-err { background: rgba(233, 220, 255, .12); color: var(--ink); }
+.key-card-admin .card-head .btn-ghost {
+  min-height: 34px; background: rgba(220, 221, 255, .10); border-color: rgba(230, 228, 255, .32); color: var(--ink);
+}
+.key-card-admin .card-head .btn-ghost:hover { background: rgba(220, 221, 255, .16); border-color: rgba(230, 228, 255, .56); }
 /* 授权池 chip：换行发生在 chip 之间而非名字中间（换行治理）；身份色点与日志行同相位 */
-.pool-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
-.pool-chip { display: inline-flex; align-items: center; padding: 1px 9px; border-radius: var(--r-pill); background: var(--surface-2); border: 1px solid var(--hairline); font-size: 12px; white-space: nowrap; }
+.pool-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.pool-chip { display: inline-flex; align-items: center; max-width: 100%; padding: 1px 9px; border-radius: var(--r-sm); background: var(--key-control); border: 1px solid var(--key-edge); font-size: 12px; overflow-wrap: anywhere; }
 .pool-chip .hmg-av-dot { margin-right: 5px; }
 .btn-ok-flash { color: var(--ok-ink) !important; border-color: var(--ok-ink) !important; }
-.key-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 8px 16px; font-size: 13px; }
+.key-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 7px 20px; padding: 11px 12px; font-size: 13px;
+  background: var(--key-well); border: 1px solid var(--key-edge); border-radius: var(--r-md);
+}
 .key-grid b { font-weight: 500; overflow-wrap: anywhere; }
-.kv-line { display: flex; gap: 6px; min-width: 0; }
-.kv-line > span:first-child { color: var(--ink-subtle); flex: none; }
+.kv-line { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: baseline; gap: 6px; min-width: 0; }
+.kv-line > span:first-child { color: var(--ink-subtle); }
 .pool-check { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--hairline); border-radius: 6px; padding: 6px 10px; font-size: 13px; cursor: pointer; min-height: 34px; transition: border-color 130ms ease, background-color 130ms ease; }
 .pool-check:hover { border-color: var(--hairline-strong); }
-.pool-check:has(input:checked) { border-color: rgba(94, 106, 210, .55); background: var(--acc-tint); }
-.pool-check input { accent-color: var(--accent); }
+.pool-check:has(input:checked) { border-color: var(--accent); background: var(--acc-tint); }
+.pool-check input { accent-color: var(--accent); flex: none; }
+.pool-check span { min-width: 0; overflow-wrap: anywhere; }
 .checkbox-grid { display: flex; flex-wrap: wrap; gap: 6px; }
 .kv b { color: var(--ink); font-weight: 500; }
 .bar-inline { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; flex-wrap: wrap; row-gap: 2px; }
 .bar-inline .num { white-space: nowrap; }
-.bar-inline .bar { width: 90px; flex: none; }
+.bar-inline .bar { width: 104px; flex: none; }
 .bar-inline .mono:last-child { white-space: nowrap; }
 .usage-tip { position: absolute; pointer-events: none; background: var(--surface-3); border: 1px solid var(--hairline-strong); border-radius: 6px; padding: 4px 9px; font-size: 12px; white-space: nowrap; z-index: 5; box-shadow: var(--shadow-pop); }
+@media (min-width: 1280px) {
+  .key-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .usage-line { grid-row: 2; }
+}
 @media (max-width: 767px) {
+  .card.key-card { padding: 14px; }
+  .card.key-card-admin { padding: 16px 14px; }
   .key-grid { grid-template-columns: minmax(0, 1fr); }   /* minmax(0,1fr)：auto 最小值会被长 Key 名/数字顶爆轨道（v2.17.18） */
+  .key-card .card-head .grow { flex-basis: 100%; min-width: 0 !important; }
+  .key-card .card-head .row { gap: 4px; }
+  .key-card .card-head .btn { padding-inline: 8px; }
+  .key-card-admin .card-head .btn-ghost { min-height: 44px; }
+  .pool-check { max-width: 100%; min-height: 44px; }
+  .usage-line > b { min-width: 0; }
+  .bar-inline .num { white-space: normal; overflow-wrap: anywhere; }
 }
 /* 用量行内容最宽（限额数字+进度条+百分比+徽章），独占整行防窄列断行 */
 .usage-line { grid-column: 1 / -1; }
+
+/* 授权项 hover 与键盘焦点同步，选中态仍由复选框决定。 */
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .pool-check {
+    transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+  }
+  .pool-check:hover, .pool-check:focus-within {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--focus-ring);
+  }
+}
 </style>
 </head>
 <body data-page="keys">
@@ -51,9 +135,9 @@
 <div id="hmg-drawermask"></div>
 <main class="hmg-main">
   <div class="page-head">
-    <h1>API 密钥</h1><span class="sub" title="管理员密钥无限制；用户密钥仅可访问授权池并按限额计量；到期自动轮换（旧密钥宽限期 20%，1~24h）">管理员密钥无限制；用户密钥仅可访问授权池并按限额计量</span><span class="sp"></span>
+    <h1>API 密钥</h1><span class="sub" title="管理员密钥无限制；用户密钥仅可访问授权池并按限额计量；到期自动轮换（旧密钥宽限期 20%，1~24h）">管理员密钥无限制；用户密钥仅可访问授权池并按限额计量</span>
     <div class="toolbar">
-      <button class="btn btn-primary" onclick="showAddKey()">＋ 创建密钥</button>
+      <button data-motion="add" data-icon="plus" class="btn btn-primary" onclick="showAddKey()">创建密钥</button>
     </div>
   </div>
   <div id="key-list" class="stagger"><div class="empty loading">加载中…</div></div>
@@ -112,11 +196,11 @@ async function loadKeys() {
           ${keyTypeBadge(k.type)}
           ${k.enabled ? '<span class="badge badge-ok">启用</span>' : '<span class="badge badge-err">禁用</span>'}
           <button class="btn btn-ghost btn-sm" onclick="copyKey('${jsq(k.secret)}', this)">复制</button>
-          <button class="btn btn-ghost btn-sm" onclick="showEditKey(${k.id})">编辑</button>
+          <button data-motion="edit" class="btn btn-ghost btn-sm" onclick="showEditKey(${k.id})">${HMG_ICONS.edit} 编辑</button>
           <button class="btn btn-ghost btn-sm" onclick="showKeyUsage(${k.id})">用量历史</button>
           <button class="btn btn-ghost btn-sm" onclick="showKeyRotations(${k.id})">轮换日志</button>
           <button class="btn btn-ghost btn-sm" onclick="toggleKey(${k.id},${k.enabled ? 0 : 1})">${k.enabled ? "禁用" : "启用"}</button>
-          <button class="btn btn-danger btn-sm" onclick="delKey(${k.id})">删除</button>
+          <button data-motion="delete" class="btn btn-danger btn-sm" onclick="delKey(${k.id})">${HMG_ICONS.trash} 删除</button>
         </div>
       </div>
       <div class="key-grid">
@@ -129,7 +213,7 @@ async function loadKeys() {
     </div>`).join("") || '<div class="empty">暂无 API 密钥，点击右上角创建。</div>';
   // 管理员（服务器密钥）固定行：decision_log 口径的用量历史（伪 Key #0）
   const adminCard = `
-    <div class="card key-card" style="border-style:dashed">
+    <div class="card key-card key-card-admin">
       <div class="card-head">
         <div>
           <div class="card-title">管理员（服务器密钥） <span class="mono" style="color:var(--ink-subtle);font-size:12px">#0</span></div>
@@ -202,14 +286,14 @@ function kformHtml() {
     </div>
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" onclick="keyModal.close()">取消</button>
-      <button type="submit" class="btn btn-primary" id="k-submit-btn">创建</button>
+      <button type="submit" class="btn btn-primary" id="k-submit-btn" data-motion="save">${HMG_ICONS.check}<span>创建</span></button>
     </div>
   </form>`;
 }
 async function showAddKey() {
   editingKeyId = null;
   keyModal = HMG.modal({ title: "创建 API 密钥", body: kformHtml(), maskClose: false });
-  document.getElementById("k-submit-btn").textContent = "创建";
+  document.querySelector("#k-submit-btn span").textContent = "创建";
   await loadKeyPools();
   renderPoolCheckboxes([]);
   onKeyTypeChange();
@@ -228,7 +312,7 @@ async function showEditKey(id) {
   form.billing_mode.value = k.billing_mode || "token";
   form.limit_amount.value = k.limit_amount || 0;
   form.expire_hours.value = k.expire_seconds ? Math.floor(k.expire_seconds / 3600) : 0;
-  document.getElementById("k-submit-btn").textContent = "保存";
+  document.querySelector("#k-submit-btn span").textContent = "保存";
   await loadKeyPools();
   renderPoolCheckboxes(k.type === "admin" ? [] : (k.allowed_pools || []));
   onKeyTypeChange();
@@ -298,13 +382,13 @@ async function loadKeyOwnPool() {
     st.innerHTML = `尚未创建专属模型池。
       <div class="row" style="margin-top:8px">
         <input id="k-own-pool-name" class="inp" placeholder="专属池名称" style="flex:1">
-        <button class="btn btn-primary btn-sm" onclick="createKeyOwnPool()">创建</button>
+        <button data-motion="add" class="btn btn-primary btn-sm" onclick="createKeyOwnPool()">${HMG_ICONS.plus} 创建</button>
       </div>
       <div class="hint" style="margin-top:5px">创建后自动加入该密钥的授权池；可在「模型池」页切换到专属池模式编辑。</div>`;
   } else {
     st.innerHTML = `专属池：<b class="mono" style="color:var(--accent-hover)">${esc(data.pool.name)}</b>（${(data.pool.model_ids || []).length} 个模型）
       <div style="margin-top:8px">
-        <button class="btn btn-danger btn-sm" data-icon="trash" onclick="deleteKeyOwnPool()">删除专属池</button>
+        <button data-motion="delete" class="btn btn-danger btn-sm" onclick="deleteKeyOwnPool()">${HMG_ICONS.trash} 删除专属池</button>
         <span class="hint" style="margin-left:8px;display:inline">编辑请在「模型池」页切换到专属池模式</span>
       </div>`;
   }

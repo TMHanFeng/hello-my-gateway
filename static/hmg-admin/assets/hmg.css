@@ -1,42 +1,25 @@
-/* ============================================================
-   hmg-admin 共享设计系统 v3（六页共用，单源；设计约束见 docs/美化工作单-hmg-admin.md）
-   锚点品牌 linear.app lavender 色相；亮色 = 品牌唯一公开的 inverse 系列 + 派生（工作单 §2.2 如实标注）。
-   v3 变更（验收反馈驱动：黑太暗伤眼/缺鼠标互动/卡片参差/廉价感）：
-   - 暗色从营销站 #010102「海报黑」升到产品面石墨亮度（靛蓝倾向，色相同族）——长时间高密度使用不刺眼，
-     层级改由「材质半透明模糊 + 表面阶梯 + 阴影」共同承载（apple-design：材料即层级）
-   - 鼠标互动补齐：卡片 hover 浮起 + 阴影绽放 + 顶部辉光发丝线（gradient hairline）；按钮 hover 上浮 + 主按钮辉光；
-     侧栏/顶栏 = 半透明模糊材质，内容从材质下滑过；全部 emoji 图标换统一线性 SVG
-   - 卡片一致性：stats 网格同行等高（stretch + 底部对齐），卡片内边距统一
-   动效仍按 emil-design-eng（自定义曲线/出入不对称/可中断）；中文面板字体系统栈；数字 tabular-nums。
-   ============================================================ */
+/* hmg-admin 的六页共用色板、导航、控件和响应式布局。 */
 
 /* ── 1. 设计 token ─────────────────────────────────────────── */
 :root {
   color-scheme: dark;
-  /* 暗色：产品面石墨第三档（v2.17.6 再升亮降对比：canvas↔ink 17.3:1→14.9:1，长时间盯屏更舒适）。
-     v2.17.15（§20 P0-1）：中性阶降彩度 37%→~11%（HSL），靛蓝只留给 accent 与氛围层——
-     背景（canvas↔s1）1.09→1.149 (ΔL*6.6，§16.4「卡片宜 ≥ΔL*6」首次达标），语义色才有彩度预算可跳。
-     WCAG 实测：ink-subtle on s4 4.70 / ink-tertiary on s1 4.66（P2-8 提半档）/ aura 峰值两主题复核 ≥5.2。 */
-  --canvas: #131418;
-  --surface-1: #1f212b;
-  --surface-2: #262834;
-  --surface-3: #2d303c;
-  --surface-4: #353845;
-  --hairline: #30333f;
-  --hairline-strong: #404451;
-  --hairline-tertiary: #4f5362;
-  --ink: #e9ebf3;
-  --ink-muted: #c6cadb;
-  --ink-subtle: #9ea4bb;   /* v2.17.12 提一档：surface-4 上 4.6:1 达 AA（原 #9297ab 仅 3.9）；v2.17.15 新 s4 上 4.70 */
-  --ink-tertiary: #828aa2; /* v2.17.12 提一档；v2.17.15 再提半档（#7e859c→4.41 差 0.09，P2-8）→4.66 达 AA。使用面约束：只许在 canvas/surface-1 上用，更抬表面一律改用 ink-subtle（AA 与第三级层级不可兼得，工作单 §16.4） */
-  --accent: #5e6ad2;
-  --accent-hover: #828fff;
-  --accent-focus: #5e69d1;
-  /* 主按钮 hover 的填充单独一个 token：accent-hover #828fff 是「亮紫」，
-     白字压在上面只有 2.87:1（§审计实测，暗色同样不达标，不只是亮色）。
-     品牌要的「hover 更亮」用文字/图标 accent 表达即可，实心按钮的 hover 走「更深一档 + 上浮 + 辉光」，
-     语义两主题统一，白字 4.74:1 达标。 */
-  --accent-fill-hover: #5e69d1;
+  --canvas: #151724;
+  --canvas-end: #182331;
+  --surface-1: #232639;
+  --surface-2: #2a2e44;
+  --surface-3: #31374d;
+  --surface-4: #393e55;
+  --hairline: #3a4059;
+  --hairline-strong: #505975;
+  --hairline-tertiary: #606a84;
+  --ink: #eef0fa;
+  --ink-muted: #cbd0e4;
+  --ink-subtle: #abb3cb;
+  --ink-tertiary: #9aa5c0;
+  --accent: #5852b7;
+  --accent-hover: #a5afff;
+  --accent-focus: #655bc8;
+  --accent-fill-hover: #554aab;
   --on-accent: #ffffff;
   --success: #27a644;
   --warning: #f2994a;   /* 语义扩展（工作单 §2.3，非品牌 token） */
@@ -50,60 +33,35 @@
   --acc-ink: #97a2f2;  --acc-tint: rgba(94, 106, 210, .20);
   --focus-ring: rgba(94, 105, 209, .5);   /* 焦点环 = 2px primary-focus @50%（品牌 Elevation 4 段） */
 
-  /* 表面/材质（暗色）：材料层级——半透明侧栏/顶栏内容下滑过，卡片顶缘微高光，浮层专用投影 */
-  /* v2.17.28：材质真的透下来。.72 是「半透明的不透明」——模糊算做了，视觉上还是一块实板。
-     .38 让底下的氛围色场透上来，侧栏才读得出玻璃。配 --glass-rim 的镜面边缘补厚度。 */
-  --side-bg: rgba(19, 20, 24, .38);
-  --topbar-bg: rgba(19, 21, 30, .42);
-  --glass-sat: 1.65;                     /* backdrop 饱和提升：色场透上来时更「艳」 */
-  /* ── v2.17.29 光学玻璃：把「毛玻璃」从一层半透明膜升级成有折射结构的实体 ──
-     参考实现：designbookmark.com/motion 的 glass-lens（lens.css）。
-     它的玻璃之所以「像玻璃」，靠的不是 alpha，而是四层光学结构：
-       ① 定向镜面高光（窗户反射）——光有来处，玻璃才有面
-       ② 边缘折射暗带——厚玻璃边缘因光程变长而变暗，是「厚度」的唯一证据
-       ③ 边缘亮边 rim——边缘把光聚成一条细亮线
-       ④ 色散彩边——边缘处微弱的彩色分光
-     v2.17.28 只做了「透」+「色场」，缺的正是这四层，所以像一块半透明塑料板。 */
-  --glass-spec-a: .20;                  /* ① 镜面高光强度（实测 .085 时上亮下暗仅差 4.1，肉眼不可见 → 提到 .20） */
-  --glass-spec-b: .13;                   /* ① 次级高光（右下角小反光） */
-  --glass-refract-a: .22;                /* ② 边缘折射暗带强度 */
-  --glass-rim-hi: rgba(255, 255, 255, .34);   /* ③ 边缘亮线（暗色玻璃：边缘聚光成亮线） */
-  --glass-rim-lo: rgba(255, 255, 255, .08);
-  /* ③ 亮色版右缘改暗折射线（亮环境里厚度靠暗化读，不靠亮化） */
-  --glass-edge-dark: rgba(255, 255, 255, .08);
-  --glass-fringe: rgba(140, 190, 255, .13);    /* ④ 色散彩边（冷端） */
-  --glass-fringe-2: rgba(255, 165, 195, .20); /* ④ 色散彩边（暖端：实测 .13 时被蓝紫底色压过，提到 .20） */
-  --glass-sheen-a: .13;                   /* 跟随光斑强度（指针驱动，合成层） */
-  --glass-rim: inset 0 1px 0 var(--glass-rim-hi), inset -1px 0 0 var(--glass-rim-lo);
-  --glass-rim-x: inset 0 1px 0 var(--glass-rim-hi), inset 0 -1px 0 var(--glass-rim-lo);
-  /* 磨砂遮罩：--overlay(.55) 太实，模糊被自己的暗色吃光，看不出玻璃。
-     玻璃版另给一个更薄的暗底 + 强模糊，背景透过来但读不清 = 磨砂。 */
-  --overlay-glass: rgba(5, 6, 12, .34);
-  --edge: inset 0 1px 0 rgba(255, 255, 255, .05);            /* 顶边微高光：光打在材质上 */
-  --edge-btn: inset 0 1px 0 rgba(255, 255, 255, .08);
-  --wash: rgba(255, 255, 255, .045);                          /* 行/项 hover 微抬升 */
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px -8px rgba(0, 0, 0, .35);
-  --shadow-hover: 0 12px 32px -8px rgba(0, 0, 0, .5), 0 4px 12px rgba(0, 0, 0, .3);
-  --shadow-pop: 0 16px 48px rgba(0, 0, 0, .5), 0 4px 12px rgba(0, 0, 0, .38);   /* 浮层（菜单/弹窗/toast 专用） */
-  --sheen: linear-gradient(90deg, transparent, rgba(130, 143, 255, .5), transparent);  /* hover 辉光发丝线 */
-
-  /* ── v2.17.30 卡片玻璃：卡片不再是一块「各自独立」的实心板 ──
-     用户反馈：供应商卡/模型池卡「还是单独的」，要毛玻璃的样子、隐隐约约能看到后面。
-     卡片背后本来就铺着氛围背景层（紫青辉光 + 大网格 + 噪点），
-     卡片改成半透明 + backdrop-filter 模糊 → 背后的色场透出来但读不清 = 毛玻璃。
-     两条克制：
-     ① 底色不能太透——卡片是文字载体，可读性优先（暗色 .58 / 亮色 .68）；
-     ② 模糊分两档：容器卡用 --card-glass-blur（18px），密集行卡（logs 页 100 张）
-        用 --card-glass-blur-dense（8px）——把背景网格柔化成弥散痕迹即可，半径越小光栅化越省。 */
-  --card-glass: rgba(31, 33, 43, .58);          /* = surface-1 半透明 */
-  --card-glass-hover: rgba(38, 40, 52, .66);    /* = surface-2 半透明 */
-  --card-glass-blur: 18px;
-  --card-glass-sat: 1.5;
-  /* 密集行卡（logs 页 100 张）用更小的模糊半径：只要把背景网格线柔化成弥散痕迹就够，
-     不必糊到容器卡的强度——半径越小光栅化越省。 */
-  --card-glass-blur-dense: 8px;
-  /* 侧栏外投影分主题：亮色用靭色微投影，不用纯黑——黑投影在白底上像一条脏边 */
-  --glass-sidebar-shadow: 0 0 28px -10px rgba(0, 0, 0, .5);
+  --side-bg: rgba(29, 31, 49, .93);
+  --canvas-tint: .29;
+  --canvas-cool: .20;
+  --rail-tint: .22;
+  --panel-tint: .15;
+  --panel-start: 41 40 63;
+  --panel-end: 35 50 70;
+  --glass-opacity: 1;
+  --glass-blur: 10px;
+  --glass-grid: rgb(148 165 224 / .15);
+  --card-light: rgb(193 185 255 / .16);
+  --control-tint: rgb(155 148 255 / .15);
+  --control-line: rgb(166 156 255 / .63);
+  --control-halo: rgb(151 139 255 / .15);
+  --control-shadow: rgb(10 8 36 / .42);
+  --control-gleam: rgb(208 199 255 / .23);
+  --inset-start: 32 35 55;
+  --inset-end: 32 46 66;
+  --mark-tint: .18;
+  --mark-border: .32;
+  --button-shade: linear-gradient(180deg, transparent, rgba(17, 11, 54, .13));
+  --edge: inset 0 1px 0 rgb(222 225 255 / .09);
+  --wash: rgba(255, 255, 255, .045);
+  --shadow-card: inset 0 1px 0 rgb(212 220 255 / .08), 0 2px 5px rgb(8 10 25 / .22), 0 12px 25px -20px rgb(8 10 25 / .62);
+  --shadow-pop: 0 16px 44px rgba(0, 0, 0, .44);
+  --card-glass: var(--surface-1);
+  --side-width: 224px;
+  --bar-height: calc(56px + env(safe-area-inset-top));
+  --page-gutter: clamp(24px, 2.6vw, 40px);
 
   /* 身份色 8 相位（Linear label 色系：tint 底 + 提亮 ink；hmg.js hmgHue 决定相位） */
   --hue0: #8f9aff; --hue1: #bb9bff; --hue2: #5aa7ff; --hue3: #4cc3e8;
@@ -113,102 +71,69 @@
 
   /* 动效（emil-design-eng：强 ease-out 曲线；UI 全部 <300ms；出入不对称） */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-io: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);   /* 移动端抽屉 iOS 曲线 */
   --t1: 130ms;   /* hover/颜色反馈 */
   --t2: 200ms;   /* 卡片/浮层 */
   --t3: 300ms;   /* 弹窗入场（出场恒更快） */
 
   /* 圆角（品牌 rounded: 段） */
-  --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 12px; --r-xl: 16px; --r-pill: 9999px;
+  --r-xs: 4px; --r-sm: 7px; --r-md: 9px; --r-lg: 14px; --r-xl: 18px; --r-pill: 9999px;
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  /* 亮色 = inverse-canvas/surface-1/ink 原样 + 派生阶梯（工作单 §2.2）。
-     v2.17.16（美术复核「白天不好看」）：v2.17.15 的「比页面深的中灰卡」在亮色读作脏不是浮——
-     轻色高级感是反的：**浮起 = 卡片比环境更亮**（iOS/macOS 分组范式）。定稿灰底白卡：
-     canvas 冷灰 #eef0f4 + 卡片纯白（canvas↔s1 1.141/ΔL*5.25，≥1.13 深度线仍达标），
-     s2-s4 为白卡上的填充梯、hairline 随白卡重排；ink-subtle 回退 v2.17.14 值（白卡 6.40 更足），
-     tertiary #666b79（灰画布 4.67），warn-ink 保持 #8a5009（白卡 tint 上 5.76/#9a5b0a 仅 4.39@s2）；
-     §19 亮色 aura 峰值在新画布复核 4.8-5.2 全过。 */
-  --canvas: #eef0f4;
-  --surface-1: #ffffff;
-  --surface-2: #f2f4f8;   /* 白卡上的第一级填充（悬停/选中/胶囊底） */
-  --surface-3: #eaedf3;   /* 派生 */
-  --surface-4: #e1e5ec;   /* 派生 */
-  --hairline: #dcdfe8;    /* 白卡描边：柔和但可辨 */
-  --hairline-strong: #c6ccd8;
-  --hairline-tertiary: #adb5c3;
-  --ink: #16171b;
-  --ink-muted: #3c3f44;  /* 派生 */
-  --ink-subtle: #5a5f6a; /* v2.17.16 回退 v2.17.14 值：白卡 6.40 / s4 5.07 / canvas 5.61 全 AA */
-  --ink-tertiary: #666b79; /* v2.17.16：#616674 在灰画布只有 4.35 →4.67。同暗色使用面约束（§16.4） */
-  --overlay: rgba(22, 23, 27, .35); /* 派生 */
+  --canvas: #e7e5f4;
+  --canvas-end: #dfe9f5;
+  --surface-1: #f5f3fb;
+  --surface-2: #ebeaf6;
+  --surface-3: #e2e5f3;
+  --surface-4: #d8dbec;
+  --hairline: #ccd0e6;
+  --hairline-strong: #b7bfd9;
+  --hairline-tertiary: #9da9c6;
+  --ink: #1c2037;
+  --ink-muted: #3d455f;
+  --ink-subtle: #474f69;
+  --ink-tertiary: #5c657e;
+  --overlay: rgba(27, 30, 53, .37);
+  --accent-hover: #4c45a8;
+  --accent-fill-hover: #4c45a8;
 
-  /* v2.17.28（§审计）：亮色主题原本不重定义 --accent-hover，白底上只有 2.87:1 ——
-     而 accent-hover 在亮色里被当作「文字色」用了 6 处（a:hover / .link:hover / .pc-hint /
-     .pc-slider-val / .nav-item.on svg / .pq-refresh:hover）。暗色底上它是 5.59:1 没问题，
-     亮色底上必须换深紫。改一个 token，6 处连带修好（白卡 6.19 / tint 底 5.59）。 */
-  --accent-hover: #4c58b8;
-  --accent-fill-hover: #4c58b8;   /* 主按钮 hover 填充：更深一档，白字 6.19:1 */
-
-  --ok-ink: #16762e;   --ok-tint: rgba(39, 166, 68, .10);
+  --ok-ink: #11652a;   --ok-tint: rgba(39, 166, 68, .10);
   --warn-ink: #8a5009; --warn-tint: rgba(242, 153, 74, .16);  /* v2.17.15 顺修并保持：#9a5b0a 在白卡 tint 上仅 4.39 →5.76 */
-  --err-ink: #c53030;  --err-tint: rgba(235, 87, 87, .08);  --err-line: rgba(235, 87, 87, .42);
+  --err-ink: #a52a30;  --err-tint: rgba(235, 87, 87, .08);  --err-line: rgba(235, 87, 87, .42);
   --acc-ink: #4c58b8;  --acc-tint: rgba(94, 106, 210, .11);
   --focus-ring: rgba(94, 105, 209, .40);
 
-  --side-bg: rgba(255, 255, 255, .42);
-  --topbar-bg: rgba(255, 255, 255, .46);
-  /* v2.17.29 光学层（亮色版）：亮色玻璃的读法与暗色相反——
-     暗色环境里玻璃靠「边缘聚光亮线」成立；亮色环境里白压白，加多少高光都看不见
-     （实测上一版 spec-a .55 时上亮下暗差仅 −0.03，等于没做）。
-     真实玻璃在亮环境下的可见线索是**边缘暗化**：厚玻璃边缘光程长、吸光多，
-     所以亮色版的 rim 必须反过来做——上缘一道冷亮细线（天空反射），
-     右缘一道**暗折射带**（这才是「厚度」）。 */
-  --glass-spec-a: .40;
-  --glass-spec-b: .22;
-  --glass-refract-a: .13;
-  --glass-rim-hi: rgba(255, 255, 255, .95);
-  --glass-rim-lo: rgba(255, 255, 255, .55);
-  /* 亮色版右缘：暗折射线（厚玻璃边缘吸光，在亮环境里这是唯一的厚度线索）
-     v2.17.30 修正：原 rgba(22,23,27,.13) 在浅底上压着 1px 描边 + 28px 黑投影，
-     叠起来就是一条硬黑线（用户反馈「白天主题侧边栏有黑色阴影，不好看」）。
-     改为更淡、更偏冷的灰——厚度感交给背景里的 L2 折射暗带（实测 −21.97），
-     最外缘只留一丝，不喧宾夺主。 */
-  --glass-edge-dark: rgba(58, 62, 78, .07);
-  --glass-fringe: rgba(90, 150, 235, .16);
-  --glass-fringe-2: rgba(235, 120, 165, .12);
-  --glass-sheen-a: .42;                   /* 亮色底上光斑要更实才看得见（白压白最弱） */
-  --glass-rim: inset 0 1px 0 var(--glass-rim-hi), inset -1px 0 0 var(--glass-rim-lo);
-  --glass-rim-x: inset 0 1px 0 var(--glass-rim-hi), inset 0 -1px 0 var(--glass-rim-lo);
-  --overlay-glass: rgba(22, 23, 27, .18);  /* 亮色磨砂：底本来就亮，遮罩只需轻轻压一层 */
-  --edge: inset 0 1px 0 rgba(255, 255, 255, .85);
-  --edge-btn: inset 0 1px 0 rgba(255, 255, 255, .9);
+  --side-bg: rgba(235, 235, 249, .9);
+  --canvas-tint: .25;
+  --canvas-cool: .21;
+  --rail-tint: .18;
+  --panel-tint: .14;
+  --panel-start: 247 240 250;
+  --panel-end: 228 239 250;
+  --glass-grid: rgb(93 105 172 / .14);
+  --card-light: rgb(255 245 255 / .62);
+  --control-tint: rgb(102 84 201 / .10);
+  --control-line: rgb(105 90 196 / .58);
+  --control-halo: rgb(108 90 221 / .12);
+  --control-shadow: rgb(58 42 119 / .24);
+  --control-gleam: rgb(123 99 227 / .24);
+  --inset-start: 235 231 247;
+  --inset-end: 224 235 248;
+  --mark-tint: .11;
+  --mark-border: .20;
+  --edge: inset 0 1px 0 rgba(255, 255, 255, .65);
   --wash: rgba(22, 23, 27, .045);
-  --shadow-card: 0 1px 2px rgba(22, 23, 27, .06), 0 4px 16px -8px rgba(94, 106, 210, .16);  /* v2.17.12 提档；v2.17.17 第二层换微靛——白卡在灰底上有了一点点颜色身份 */
-  --shadow-hover: 0 12px 32px -8px rgba(22, 23, 27, .16), 0 4px 12px rgba(22, 23, 27, .08);
-  --shadow-pop: 0 24px 64px rgba(22, 23, 27, .16), 0 4px 16px rgba(22, 23, 27, .08);
-  --sheen: linear-gradient(90deg, transparent, rgba(94, 106, 210, .45), transparent);
-
-  /* v2.17.30 卡片玻璃（亮色）：白卡半透 → 背后的淡彩辉光与网格隐约透出。
-     亮色比暗色更实（.68 vs .58）：白底本身已经很亮，再透就压不住文字了
-     （实测 .62 时 .model-id 掉到 4.30:1 破 AA；提到 .68 后底色回升 4 级）。 */
-  --card-glass: rgba(255, 255, 255, .68);
-  --card-glass-hover: rgba(255, 255, 255, .78);
-  --card-glass-blur: 20px;
-  --card-glass-sat: 1.28;
-  --card-glass-blur-dense: 8px;
-  /* 亮色侧栏外投影：换靭色微投影，黑投影在白底上像一条脏边（用户反馈） */
-  --glass-sidebar-shadow: 0 0 26px -14px rgba(94, 106, 210, .18);
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / .78), 0 2px 6px rgb(49 47 99 / .08), 0 13px 25px -21px rgb(49 47 99 / .38);
+  --shadow-pop: 0 16px 44px rgba(22, 23, 27, .18);
 
   /* 身份色 8 相位（暗色 ink 提亮一档；实体头像/池点/池 chip/卡片左色条共用，hmg.js hmgHue 决定相位）。
      v2.17.15：hue1/hue6 随「一次性/5h限额」徽章语义色上脸同步调 AA（on 自 tint 底 4.9+/4.7+）。
      v2.17.28（§审计）：hue3/hue4/hue5 在白卡上实测只有 3.78 / 4.29 / 4.34，全线不达 AA
      （这三个是头像字母色，字号 12.5-13px，最该看清的辅助信息反而最难看清）。
      各提一档到 4.65 / 5.07 / 4.95：同色相族保身份感，只压明度。 */
-  --hue0: #4c58b8; --hue1: #653abd; --hue2: #1e6cd0; --hue3: #0b7992;
-  --hue4: #0f7d66; --hue5: #257c3d; --hue6: #7a500c; --hue7: #ae4780;
+  --hue0: #4c58b8; --hue1: #653abd; --hue2: #155fb9; --hue3: #096c85;
+  --hue4: #0c705c; --hue5: #216f38; --hue6: #7a500c; --hue7: #9b386d;
   --hue0-t: rgba(125, 136, 230, .14); --hue1-t: rgba(139, 92, 246, .13); --hue2-t: rgba(76, 159, 254, .12); --hue3-t: rgba(43, 191, 212, .13);
   --hue4-t: rgba(47, 191, 157, .13);  --hue5-t: rgba(76, 175, 98, .14);  --hue6-t: rgba(232, 163, 61, .12);  --hue7-t: rgba(214, 90, 158, .12);
 }
@@ -216,12 +141,46 @@
 /* ── 2. 基础 ──────────────────────────────────────────────── */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; scrollbar-width: thin; scrollbar-color: var(--hairline-strong) transparent; background: var(--canvas); }
+/* 页面识别色在静态表面和导航标识间复用。 */
+body { --section-rgb: 119 120 222; }
+body[data-page="pools"] { --section-rgb: 139 107 214; }
+body[data-page="stats"] { --section-rgb: 76 153 199; }
+body[data-page="logs"] { --section-rgb: 89 140 213; }
+body[data-page="keys"] { --section-rgb: 166 108 192; }
+body[data-page="plugins"] { --section-rgb: 77 157 153; }
 body {
+  --panel-sheen:
+    radial-gradient(ellipse at 0% 0%, rgb(var(--section-rgb) / var(--panel-tint)), transparent 74%),
+    linear-gradient(116deg, rgb(var(--panel-start)), rgb(var(--panel-end)));
+  --glass-sheen:
+    radial-gradient(ellipse at 0% 0%, rgb(var(--section-rgb) / var(--panel-tint)), transparent 72%),
+    linear-gradient(116deg, rgb(var(--panel-start) / var(--glass-opacity)), rgb(var(--panel-end) / var(--glass-opacity)));
+  --inset-sheen: linear-gradient(120deg, rgb(var(--inset-start)), rgb(var(--inset-end)));
+  --inset-glass: linear-gradient(120deg, rgb(var(--inset-start) / var(--glass-opacity)), rgb(var(--inset-end) / var(--glass-opacity)));
+  --rail-sheen:
+    radial-gradient(ellipse 330px 600px at left top, rgb(var(--section-rgb) / var(--rail-tint)), transparent 93%),
+    linear-gradient(18deg, rgb(107 151 222 / var(--canvas-cool)), transparent 66%);
+  background:
+    radial-gradient(ellipse at 15% 0%, rgb(var(--section-rgb) / var(--canvas-tint)), transparent 66%) 0 0 / 100% 680px no-repeat,
+    radial-gradient(ellipse at right 20%, rgb(112 160 226 / var(--canvas-cool)), transparent 66%) right top / 100% 900px no-repeat,
+    linear-gradient(155deg, var(--canvas), var(--canvas-end) 75%);
+  position: relative;
+  isolation: isolate;
   margin: 0;
-  background: transparent;   /* 画布色在 html；body 留给负 z 的氛围层（网格+极光）透出 */
+  min-height: 100vh;
   color: var(--ink);
   font: 14px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
   letter-spacing: 0;
+}
+/* 背景细线提供磨砂层可透出的细节。 */
+body::before {
+  content: ""; position: absolute; inset: 0 0 auto; height: min(820px, 105vh);
+  z-index: -1; pointer-events: none;
+  background:
+    linear-gradient(to right, var(--glass-grid) 1px, transparent 1px) 0 0 / 56px 56px,
+    linear-gradient(to bottom, var(--glass-grid) 1px, transparent 1px) 0 0 / 56px 56px;
+  -webkit-mask-image: radial-gradient(ellipse at 24% 0%, black, transparent 83%);
+  mask-image: radial-gradient(ellipse at 24% 0%, black, transparent 83%);
 }
 h1, h2, h3 { margin: 0; font-weight: 600; }
 a { color: var(--acc-ink); text-decoration: none; }  /* v2.17.15（§20 P2-7）：accent 作正文文字不达 AA（暗 s1 3.45），文字一律 acc-ink */
@@ -241,219 +200,147 @@ input, select, textarea { font: inherit; color: var(--ink); }
 ::-webkit-scrollbar-thumb:hover { background: var(--hairline-tertiary); }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 
-/* 主题切换过渡：html.theming 期间仅对颜色类属性短过渡（hmg.js 加/摘，200ms） */
-html.theming, html.theming * { transition: background-color .2s ease, color .2s ease, border-color .2s ease, fill .2s ease, box-shadow .2s ease !important; }
-
-/* ── 3. 壳：侧栏（半透明模糊材质，内容下滑过）+ 内容区 + 移动端 ── */
-/* v2.17.29 光学玻璃：把「毛玻璃」从一层半透明膜升级成有折射结构的实体。
-   参考实现 = designbookmark.com/motion 的 glass-lens（lens.css）。
-   那套玻璃的说服力不来自 alpha，而来自四层光学结构——
-     ① 镜面高光：窗光有来处，玻璃才有「面」（不是一块均匀的灰板）
-     ② 边缘折射暗带：厚玻璃边缘光程变长→吸光→变暗，这是「厚度」的唯一证据
-     ③ 边缘亮边 rim：边缘把光聚成一条细亮线
-     ④ 色散彩边：真实玻璃边缘的微弱分光（冷端在上一缘、暖端在右一缘）
-   v2.17.28 只做了「透 + 色场」，缺的正是这四层，所以看着像半透明塑料板。
-   绘制顺序即 background 的层序：彩边压顶 → 高光 → 次级反光 → 折射暗带 → 透射底色。 */
+/* ── 3. 导航和页面标题 ────────────────────────────────────── */
 #hmg-sidebar {
-  position: fixed; left: 0; top: 0; bottom: 0; width: 220px; z-index: 60;
-  background:
-    /* ④ 色散彩边：上缘冷 / 右缘暖（真实玻璃边缘的分光方向） */
-    linear-gradient(to bottom, var(--glass-fringe) 0, transparent 2px),
-    linear-gradient(to left, var(--glass-fringe-2) 0, transparent 2px),
-    /* ① 镜面高光：窗光自左上斜入（次级高光在右下，玻璃才有第二个面） */
-    radial-gradient(135% 58% at 10% -8%, rgba(255, 255, 255, var(--glass-spec-a)), transparent 62%),
-    radial-gradient(48% 20% at 100% 100%, rgba(255, 255, 255, var(--glass-spec-b)), transparent 70%),
-    /* ② 边缘折射暗带：靠右缘（贴内容区那侧）玻璃最厚 → 最暗 */
-    linear-gradient(to right, transparent 86%, rgba(0, 0, 0, var(--glass-refract-a))),
-    /* 透射底色：底下的页面与色场透上来 */
-    var(--side-bg);
-  -webkit-backdrop-filter: blur(26px) saturate(var(--glass-sat)); backdrop-filter: blur(26px) saturate(var(--glass-sat));
+  position: fixed; inset: 0 auto 0 0; width: var(--side-width); z-index: 60;
+  background: var(--rail-sheen), var(--side-bg);
   border-right: 1px solid var(--hairline);
-  /* ③ 边缘亮边 rim：亮线压在最外缘，玻璃厚度才立得住
-     v2.17.30：外投影改走 --glass-sidebar-shadow 令牌，亮色主题换成靭色微投影
-     （原硬编码 rgba(0,0,0,.5) 在白底上就是用户说的那条「黑色阴影」） */
-  box-shadow: var(--glass-rim), inset -1px 0 0 var(--glass-edge-dark), var(--glass-sidebar-shadow);
-  display: flex; flex-direction: column; padding: 12px 10px;
-  transition: transform .32s var(--ease-drawer), background-color var(--t2) ease;
+  box-shadow: inset -1px 0 0 rgb(237 241 255 / .18), 6px 0 24px -22px rgb(43 40 93 / .38);
+  display: flex; flex-direction: column; padding: 16px 12px;
 }
-/* 光斑层在内容之下：内容抬一层，光斑自己沉一层（z-index 各自独立，不互吃） */
-#hmg-sidebar > *:not(.hmg-sheen) { position: relative; z-index: 1; }
-.hmg-brand { display: flex; align-items: center; gap: 9px; padding: 6px 10px 14px; }
-/* 名称/版本上下堆叠：版本串含提交哈希（如 v2.17.10 · 32e6f2c）单行放不下，右对齐省略号曾恒截断；
-   堆叠后任何侧栏宽度都完整可见，logo 垂直居中跨两行 */
-.hmg-brand .brand-txt { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.hmg-brand .logo {
-  width: 27px; height: 27px; border-radius: 8px; flex: none;
-  background: linear-gradient(155deg, #7d88e6 0%, var(--accent) 52%, #4a53b6 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 2px 10px rgba(94, 106, 210, .35);
-  color: var(--on-accent); display: flex; align-items: center; justify-content: center;
-  font-size: 14px; font-weight: 600;
+@media (min-width: 768px) {
+  #hmg-sidebar {
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
 }
-.hmg-brand .name { font-size: 15px; font-weight: 600; letter-spacing: -.2px; white-space: nowrap; }
+.hmg-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; }
+.hmg-brand .brand-txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hmg-brand .logo, #hmg-topbar .logo {
+  width: 32px; height: 32px; border-radius: var(--r-md); flex: none;
+  background: var(--button-shade), var(--accent); color: var(--on-accent);
+  border: 1px solid rgb(29 24 82 / .16);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .25), 0 2px 4px rgb(34 30 71 / .13);
+  display: grid; place-items: center;
+}
+.logo svg { width: 72%; height: 72%; }
+.hmg-brand .name { font-size: 15px; font-weight: 600; white-space: nowrap; }
 .hmg-brand .ver {
-  /* v2.17.28：侧栏变成半透明材质后，tertiary 的底色不再是固定 canvas，而是随背后色场漂移
-     （实测暗色角落 [18,40,50] 上 tertiary 只有 4.44:1）。改用 ink-subtle：
-     §16.4 的使用面约束本来就要求「更抬表面一律改用 ink-subtle」。
-     v2.17.29：加了镜面高光层后左上角底色被进一步抬高（实测 [56.8,60.8,80.3]），
-     ink-subtle 在这个底上只有 4.34:1 —— 差 0.16 破 AA。
-     10.5px 是全站最小字号之一，最该看清反而最看不清。提到 ink-muted（#c6cadb），
-     同色系只提明度、不改色相，层级感不变。 */
-  min-width: 0; font-size: 10.5px; color: var(--ink-muted);
+  min-width: 0; font-size: 11px; color: var(--ink-muted);
   font-family: ui-monospace, Consolas, monospace;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.hmg-nav { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.hmg-nav {
+  flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
+  gap: 4px; padding: 6px 3px; margin: 0 -3px;
+}
 .nav-item {
-  display: flex; align-items: center; gap: 10px; padding: 8px 12px;
-  border-radius: var(--r-md); color: var(--ink-subtle); font-size: 14px; line-height: 1.2;
-  text-decoration: none; white-space: nowrap; min-height: 36px;
-  transition: background-color var(--t1) ease, color var(--t1) ease, transform 160ms var(--ease-out);
+  position: relative; display: flex; align-items: center; gap: 10px;
+  min-height: 40px; padding: 8px 12px;
+  border: 1px solid transparent; border-radius: var(--r-md);
+  color: var(--ink-subtle); font-size: 14px; line-height: 1.25; white-space: nowrap;
+  transition: background-color var(--t1) ease, color var(--t1) ease;
 }
-.nav-item svg { width: 17px; height: 17px; flex: none; transition: color var(--t1) ease; }
+.nav-item svg { width: 18px; height: 18px; flex: none; }
 .nav-item:hover { background: var(--wash); color: var(--ink); }
-.nav-item:hover svg { color: var(--ink); }
-.nav-item:active { background: var(--surface-2); transform: scale(.985); }
-.nav-item.on { background: var(--surface-2); color: var(--ink); }  /* 选中即 surface lift（pricing-tab-selected 语义） */
-.nav-item.on svg { color: var(--accent-hover); }                   /* 选中态图标 = lavender 点缀（选中语义，品牌许可范围） */
-.nav-item { position: relative; }
-.nav-item.on::before {                                              /* 选中光条：accent 竖条+柔光（科技感锚点） */
-  content: ""; position: absolute; left: 0; top: 50%; width: 3px; height: 55%;
-  transform: translateY(-50%); border-radius: var(--r-pill);
-  background: var(--accent-hover); box-shadow: 0 0 9px rgba(130, 143, 255, .55);
+.nav-item:active { background: var(--surface-2); }
+.nav-item.on {
+  background: var(--panel-sheen), var(--surface-1); color: var(--acc-ink); font-weight: 600;
+  border-color: var(--hairline);
+  box-shadow: var(--shadow-card);
 }
-.hmg-side-foot { border-top: 1px solid var(--hairline); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
-.hmg-side-row { display: flex; align-items: center; gap: 8px; }
-.pill-key {
-  flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 6px;
-  background: var(--surface-2); color: var(--ink-muted); border-radius: var(--r-pill);
-  padding: 4px 10px; font-size: 12px; cursor: pointer; border: 1px solid transparent;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 28px;
-  transition: background-color var(--t1) ease, border-color var(--t1) ease, color var(--t1) ease;
+.nav-item.on::before {
+  content: ""; position: absolute; left: 0; top: 25%; bottom: 25%; width: 2px;
+  border-radius: var(--r-pill); background: currentColor;
 }
-.pill-key:hover { border-color: var(--hairline-strong); color: var(--ink); }
-/* 未设置密码：pill 走琥珀警示态——鉴权未就绪要一眼可见，而不是靠 toast 才知道 */
-.pill-key.no-key { background: var(--warn-tint); color: var(--warn-ink); border-color: var(--warn-ink); }
-.pill-key.no-key:hover { color: var(--warn-ink); border-color: var(--warn-ink); filter: brightness(1.08); }
-.theme-btn {
-  width: 32px; height: 32px; border-radius: var(--r-md); flex: none;
-  display: inline-flex; align-items: center; justify-content: center;
-  color: var(--ink-subtle);
-  transition: background-color var(--t1) ease, color var(--t1) ease, transform 160ms var(--ease-out);
+.hmg-side-foot { border-top: 1px solid var(--hairline); padding-top: 12px; display: grid; gap: 6px; }
+.pill-key, .theme-btn {
+  min-height: 36px; border: 1px solid transparent; border-radius: var(--r-md);
+  color: var(--ink-subtle); transition: background-color var(--t1) ease, color var(--t1) ease;
 }
-.theme-btn svg { width: 16px; height: 16px; }
-.theme-btn:hover { background: var(--wash); color: var(--ink); }
-.theme-btn:active { transform: scale(.94); }
-/* v2.17.29：side-ic 原本用 ink-tertiary，违反 §16.4「tertiary 只许在 canvas/surface-1 上用」——
-   它压在半透明玻璃上，底色随色场漂移，实测只有 3.54:1。改 ink-subtle（§16.4 的既定修法）。 */
-.side-ic { display: inline-flex; color: var(--ink-subtle); flex: none; }
-.side-ic svg { width: 13px; height: 13px; }
+.pill-key { width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 10px; text-align: left; font-size: 13px; }
+.theme-icon { display: inline-flex; }
+.pill-key svg, .theme-btn svg { width: 16px; height: 16px; flex: none; }
+.pill-key:hover, .theme-btn:hover { background: var(--wash); color: var(--ink); }
+.pill-key.no-key { background: var(--warn-tint); color: var(--warn-ink); }
+.theme-btn { width: 36px; flex: none; display: grid; place-items: center; }
+.hmg-side-foot .theme-btn { display: flex; width: 100%; gap: 10px; padding: 6px 10px; }
+.hmg-side-foot .theme-btn span { font-size: 13px; }
 .ic-btn { display: inline-flex; align-items: center; justify-content: center; color: var(--ink-subtle); }
-.ic-btn svg { width: 14px; height: 14px; }
-/* v2.17.12：按钮/徽章内联线性 SVG 的统一尺寸（§16.5 emoji 换 SVG 配套） */
-.btn svg { width: 14px; height: 14px; flex: none; }
-.badge svg { width: 12px; height: 12px; flex: none; }
+.ic-btn svg, .btn svg { width: 14px; height: 14px; flex: none; }
+.badge svg { width: 12px; height: 12px; }
 .ic-btn:hover { color: var(--ink); }
 
-/* v2.17.19：去掉 max-width:1492px。原上限把内容列钉死在 1492px（含 244 左侧留白，
-   视口一旦宽于该值右侧就只剩背景——1920 屏实测内容右缘 1460px、右侧 420px 空白
-   （≈1/5），用户报「全屏时右 1/5 有背景但组件不展示」。模型池/供应商这类整宽表格式
-   内容本就吃宽度（组内单列卡 + 池条目多列并排），1492 的上限没有任何收益，直接铺满。 */
-/* ── v2.17.33（§31）页头单行化：六页页头高度必须一致 ──────────────────
-   病灶（实测 §31.2）：六页 .page-head 高度（CSS px）= 模型池 80 / 调用记录 39 /
-   用量统计 38 / 模型管理 32 / API 密钥 32 / 插件中心 30。
-   模型池页副标题 60+ 字占满整行还溢出，把工具栏挤到第二行，页头比其他页高 50px。
-   后果：切页时「内容起始位置」逐页跳动 → 整页重排观感 = 重新刷新感。
-   修法：标题 + 副标题(单行省略，title 保全量) + 弹性空隙 + 工具栏，桌面端一律单行；
-   副标题过长不再换行而是省略号（§15 既有解法：单行截断 + title 保全量）。 */
-.hmg-main { margin-left: 0; padding: 28px 32px 56px 244px; }
-/* 整块主区不再做入场淡入：§7.1 的入场只归「内容卡片」。
-   主区整块 opacity 0→1 会让页头与背景一起「洗白」一次——切页时颜色跳变的直接来源。 */
-.page-head { display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; margin-bottom: 18px; }
-.page-head h1 { font-size: 20px; letter-spacing: -.3px; flex: none; white-space: nowrap; }
+.hmg-main {
+  min-width: 0; margin-left: var(--side-width);
+  padding: 24px var(--page-gutter) 56px;
+}
+.page-head {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "title actions" "description actions";
+  align-items: center; column-gap: 24px; row-gap: 4px;
+  margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline);
+}
+.page-head h1 {
+  grid-area: title; display: flex; align-items: center; gap: 10px;
+  font-size: 23px; line-height: 1.2; letter-spacing: -.015em;
+}
+.page-icon {
+  width: 32px; height: 32px; flex: none; display: grid; place-items: center;
+  background: rgb(var(--section-rgb) / var(--mark-tint)); color: var(--acc-ink);
+  border: 1px solid rgb(var(--section-rgb) / var(--mark-border)); border-radius: var(--r-md);
+  box-shadow: var(--edge);
+}
+.page-icon svg { width: 18px; height: 18px; }
 .page-head .sub {
-  color: var(--ink-subtle); font-size: 13px;
-  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  grid-area: description; min-width: 0; color: var(--ink-subtle); font-size: 13px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.page-head .sp { flex: 1 1 auto; min-width: 12px; }
+.page-head > .live-spark { grid-area: spark; align-self: end; }
+@media (min-width: 768px) {
+  .page-head .sub { padding-left: 42px; }
+}
+@media (min-width: 1024px) {
+  body[data-page="logs"] .page-head {
+    grid-template-columns: minmax(0, 1fr) 120px auto;
+    grid-template-areas: "title title actions" "description spark actions";
+  }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  body[data-page="logs"] .page-head {
+    grid-template-columns: minmax(0, 1fr) 120px;
+    grid-template-areas: "title title" "description spark" "actions actions";
+  }
+}
 .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-/* ── 工具栏按钮统一到 27px 紧凑档（§14 基线：跨页按钮 27px 是 .btn-sm 刻意档）──
-   实测（§31.2）：六页页头按钮实测 5 种形态——模型池/用量统计左侧是 pill 分段控件 34px，
-   模型管理/模型池/API 密钥的按钮是 32px 大档，用量统计/调用记录/插件中心是 27px 小档。
-   同一工具条里大小混排 → 视觉不齐 = 「六个界面风格不统一」的观感来源。
-   单源规则统一，不必逐页改标记（§14 教训：改样式必须枚举全页容器逐个核对，单源更安全）。
-   主 CTA 仍是唯一实心紫（§17 约定），只降尺寸不降权重。 */
-.page-head .toolbar .btn { height: 27px; padding: 0 11px; font-size: 13px; border-radius: var(--r-sm); }
-/* 分段控件与按钮同高（27px）才能在一行里对齐基线 */
-.page-head .toolbar .seg { padding: 2px; }
-.page-head .toolbar .seg button { min-height: 21px; padding: 0 11px; font-size: 13px; }
-/* 下拉框同档：.inp 基线 min-height:36px + padding 8px = 39px，把调用记录页页头
-   顶到 39px（其余页 30px）。此处只压高度与上下内边距，padding-right 留给自绘 chevron。 */
-.page-head .toolbar .inp {
-  min-height: 27px; height: 27px; padding-top: 0; padding-bottom: 0; padding-left: 10px; font-size: 13px;
+.page-head .toolbar { grid-area: actions; justify-content: flex-end; }
+.page-head .toolbar .btn, .page-head .toolbar .inp {
+  height: 36px; min-height: 36px; padding-block: 0; font-size: 13px;
 }
-/* 窄屏：副标题独占一行，工具栏另起一行（<768 触控目标 ≥40px 的规则继续生效） */
-@media (max-width: 767px) {
-  .page-head { flex-wrap: wrap; }
-  .page-head .sub { flex: 1 1 100%; }
-  .page-head .toolbar { flex: 1 1 100%; }
+.page-head .toolbar .seg {
+  padding: 2px; border-radius: var(--r-md); background: var(--surface-2);
 }
+.page-head .toolbar .seg button {
+  min-height: 30px; padding: 0 10px; border-radius: var(--r-sm); font-size: 13px;
+}
+.page-head .toolbar .seg button.on { background: var(--surface-1); color: var(--acc-ink); box-shadow: var(--shadow-card); }
 
-/* 移动端顶栏 + 抽屉（毛玻璃顶栏；抽屉用 iOS drawer 曲线滑入，遮罩淡入淡出） */
 #hmg-topbar {
-  display: none; position: sticky; top: 0; z-index: 80; height: 52px;
-  align-items: center; gap: 8px; padding: 0 10px;
-  background:
-    /* v2.17.29 顶栏同款光学层：横向窗光 + 上缘冷彩边 + 下缘折射暗带 */
-    linear-gradient(to bottom, var(--glass-fringe) 0, transparent 2px),
-    radial-gradient(60% 150% at 18% -40%, rgba(255, 255, 255, var(--glass-spec-a)), transparent 66%),
-    radial-gradient(40% 90% at 92% 130%, rgba(255, 255, 255, var(--glass-spec-b)), transparent 70%),
-    linear-gradient(to bottom, transparent 78%, rgba(0, 0, 0, var(--glass-refract-a))),
-    var(--topbar-bg);
-  -webkit-backdrop-filter: blur(20px) saturate(var(--glass-sat)); backdrop-filter: blur(20px) saturate(var(--glass-sat));
+  display: none; position: sticky; top: 0; z-index: 80; height: var(--bar-height);
+  align-items: center; gap: 8px;
+  padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+  background: var(--panel-sheen), var(--surface-1);
   border-bottom: 1px solid var(--hairline);
-  box-shadow: var(--glass-rim-x);
+  box-shadow: 0 2px 8px -6px rgb(34 30 71 / .26);
 }
-#hmg-topbar .pg { font-size: 16px; font-weight: 600; letter-spacing: -.2px; }
-#hmg-topbar .sp { flex: 1; }
-#hmg-topbar > *:not(.hmg-sheen) { position: relative; z-index: 1; }
-
-/* ── 3b. 光学玻璃：光斑层（指针驱动的镜面反射）────────────────────────
-   参考实现 = designbookmark.com/motion 的 ticket.css：卡片上一层
-   radial-gradient(240px circle at var(--gx) var(--gy), rgba(255,255,255,.22), transparent 60%),
-   配 mix-blend-mode:screen，指针移动时高光跟着走——玻璃因此「活」。
-   本实现用 CSS 变量 --gx/--gy 承载指针位置（hmg.js 只写变量、不碰样式表），
-   坐标用**像素**而非百分比：侧栏 220px 宽、顶栏全宽、遮罩全屏，
-   百分比会让同一组坐标在不同尺寸的玻璃面上错位。
-   无指针（触屏/无 hover）时不渲染该层：opacity 0 + pointer-events:none。 */
-.hmg-sheen {
-  position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0;
-  /* --gx/--gy 是屏幕像素坐标（hmg.js 写 :root），半径 240px 的镜面高光跟指针走 */
-  background: radial-gradient(240px circle at var(--gx, 50%) var(--gy, 50%),
-    rgba(255, 255, 255, var(--glass-sheen-a)), transparent 60%);
-  mix-blend-mode: screen;
-  transition: opacity 260ms ease;
-}
-.hmg-sheen.on { opacity: 1; }
-@media (hover: none), (pointer: coarse) { .hmg-sheen { display: none; } }
-@media (prefers-reduced-transparency: reduce) { .hmg-sheen { display: none; } }
+#hmg-topbar .name { margin-right: auto; font-size: 15px; font-weight: 600; white-space: nowrap; }
+#hmg-topbar .logo { width: 28px; height: 28px; }
+#hmg-burger { padding: 0; }
+#hmg-burger svg { width: 18px; height: 18px; }
 #hmg-drawermask {
   position: fixed; inset: 0; z-index: 55; background: var(--overlay);
   opacity: 0; visibility: hidden; pointer-events: none;
   transition: opacity var(--t2) ease, visibility 0s linear var(--t2);
-}
-/* 抽屉遮罩也走磨砂：抽屉滑出时背景被磨砂化，是移动端最明显的玻璃时刻。
-   visibility:hidden 时元素不渲染，backdrop-filter 不产生 GPU 开销（只在抽屉打开时付）。 */
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  /* v2.17.29：抽屉遮罩同样走光学玻璃（窗光 + 下缘折射暗带），
-     不再是一块纯色纱——手机端抽屉滑出时最直观的玻璃时刻。 */
-  #hmg-drawermask {
-    background:
-      linear-gradient(to bottom, var(--glass-fringe) 0, transparent 2px),
-      radial-gradient(80% 50% at 18% -10%, rgba(255, 255, 255, var(--glass-spec-a)), transparent 64%),
-      linear-gradient(to bottom, transparent 82%, rgba(0, 0, 0, var(--glass-refract-a))),
-      var(--overlay-glass);
-    -webkit-backdrop-filter: blur(14px) saturate(1.35); backdrop-filter: blur(14px) saturate(1.35);
-  }
 }
 body.drawer-open #hmg-drawermask { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
 
@@ -464,23 +351,23 @@ body.drawer-open #hmg-drawermask { opacity: 1; visibility: visible; pointer-even
   font-size: 14px; font-weight: 500; line-height: 1.2; white-space: nowrap;
   border: 1px solid transparent;
   transition: transform 160ms var(--ease-out), background-color var(--t1) ease,
-              border-color var(--t1) ease, color var(--t1) ease, box-shadow var(--t1) ease;
+              border-color var(--t1) ease, color var(--t1) ease;
 }
 .btn:active { transform: scale(.97); }
 .btn-sm { height: 27px; padding: 0 11px; font-size: 13px; border-radius: var(--r-sm); }
 .btn-xs { height: 23px; padding: 0 8px; font-size: 12px; border-radius: var(--r-sm); }
 .btn-primary {
-  background: var(--accent); color: var(--on-accent);
-  box-shadow: var(--edge-btn), 0 1px 3px rgba(0, 0, 0, .25);
+  background: var(--button-shade), var(--accent); color: var(--on-accent);
+  border-color: rgb(26 21 72 / .24);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .18), 0 1px 3px rgb(26 21 72 / .16);
 }
-.btn-primary:hover {
-  background: var(--accent-fill-hover); transform: translateY(-1px);
-  box-shadow: 0 4px 16px rgba(94, 106, 210, .4), var(--edge-btn);
+.btn-primary:hover { background-color: var(--accent-fill-hover); }
+.btn-primary:active { background-color: var(--accent-focus); }
+.btn-secondary {
+  background: var(--panel-sheen), var(--surface-1); color: var(--ink); border-color: var(--hairline-strong);
+  box-shadow: 0 1px 2px rgb(25 28 52 / .06);
 }
-.btn-primary:active { background: var(--accent-focus); transform: scale(.97); box-shadow: var(--edge-btn), 0 1px 3px rgba(0, 0, 0, .25); }
-.btn-secondary { background: var(--surface-2); color: var(--ink); border-color: var(--hairline); box-shadow: var(--edge-btn); }
-.btn-secondary:hover { background: var(--surface-3); border-color: var(--hairline-strong); transform: translateY(-1px); box-shadow: 0 3px 10px rgba(0, 0, 0, .22), var(--edge-btn); }
-.btn-secondary:active { transform: scale(.97); box-shadow: var(--edge-btn); }
+.btn-secondary:hover { background-image: var(--inset-sheen); }
 .btn-danger { background: var(--err-tint); color: var(--err-ink); border-color: transparent; }
 .btn-danger:hover { background: var(--err-tint); border-color: var(--err-line); filter: brightness(1.12); }
 :root[data-theme="light"] .btn-danger:hover { filter: none; background: rgba(235, 87, 87, .14); }
@@ -538,33 +425,53 @@ textarea.inp { resize: vertical; min-height: 64px; }
 .switch input:focus-visible + i { box-shadow: 0 0 0 2px var(--focus-ring); }
 
 /* ── 6. 卡片 / 徽章 / 布局工具 ─────────────────────────────── */
-/* 卡片 = surface-1 + hairline + 顶边高光 + 落地影；hover 浮起（-2px）+ 阴影绽放 + 顶部辉光发丝线。
-   大容器（供应商卡）只做描边+辉光，不位移（整卡大片位移晃眼）；小卡片全套浮起。
-   v2.17.30：调用记录页从「选模决策卡片」改为「请求级统计表」，.log-card 族在 hmg-admin 已无使用者，
-   随之清零（/admin 旧面板的 .log-card 是 index.html 自带样式，不在此处，不受影响）。 */
-.card, .stat-card, .pc-card {
+.card, .stat-card, .pc-card, .hmg-glass {
   position: relative;
-  transition: background-color var(--t2) var(--ease-out), border-color var(--t2) var(--ease-out),
-              box-shadow var(--t2) var(--ease-out), transform var(--t2) var(--ease-out);
+  transition: border-color var(--t1) ease;
 }
-.card::before, .stat-card::before, .pc-card::before {
-  content: ""; position: absolute; inset: 0 0 auto 0; height: 1px; z-index: 1;
-  border-radius: var(--r-lg) var(--r-lg) 0 0; pointer-events: none;
-  background: var(--sheen); opacity: 0; transition: opacity var(--t2) ease;
-}
-/* v2.17.30：卡片玻璃化——从「各自独立的实心板」改成半透明玻璃板。
-   背景氛围层（紫青辉光 + 大网格 + 噪点）就在卡片后面，
-   卡片半透明 + backdrop-filter 模糊 → 背后的色场隐隐约约透出来，但读不清 = 毛玻璃。
-   底色留够（暗色 .58 / 亮色 .62），卡片是文字载体，可读性优先。
-   降级：不支持 backdrop-filter 的浏览器只剩半透明底色（仍比实心板轻）。 */
 .card {
   background: var(--card-glass); border: 1px solid var(--hairline); border-radius: var(--r-lg);
-  padding: 16px;
-  box-shadow: var(--edge), var(--shadow-card);
-  -webkit-backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));
-  backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));
+  background-image: var(--glass-sheen);
+  padding: 16px; box-shadow: var(--shadow-card);
 }
-.card.hoverable:hover { background: var(--card-glass-hover); border-color: var(--hairline-strong); }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --card-glass: transparent; --glass-opacity: .56; }
+  .card, .stat-card, .pc-card, .hmg-glass {
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--glass-blur));
+  }
+  @media (max-width: 767px), (pointer: coarse) {
+    :root { --glass-opacity: .67; --glass-blur: 5px; }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :root { --card-glass: var(--surface-1); --glass-opacity: 1; }
+    .card, .stat-card, .pc-card, .hmg-glass {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .hmg-lit { isolation: isolate; }
+  :root:not([data-theme="light"]) .hmg-lit:not(.key-card-admin) {
+    --ink-subtle: #c1c8dd;
+    --ink-tertiary: #b7c1d8;
+  }
+  .hmg-card-light {
+    position: absolute; inset: 0; z-index: -1; overflow: hidden;
+    border-radius: inherit; pointer-events: none;
+  }
+  .hmg-card-light::before {
+    content: ""; position: absolute; top: 0; left: 0;
+    width: 370px; height: 300px;
+    transform: translate3d(calc(var(--spot-x, 0px) - 50%), calc(var(--spot-y, 0px) - 50%), 0);
+    background: radial-gradient(ellipse, var(--card-light), transparent 72%);
+  }
+}
+@media (max-width: 767px), (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (hover: none), (pointer: coarse) {
+  .hmg-card-light { display: none; }
+}
 .card.pad-lg { padding: 24px; }
 .card.flush { padding: 0; overflow: hidden; }
 .card-titlebar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
@@ -575,15 +482,9 @@ textarea.inp { resize: vertical; min-height: 64px; }
 /* 非 group 模式下直接子卡片的纵向节奏（group 模式由 .grp-body 的 grid gap 接管） */
 #models-list > .card:not(:last-child), #pool-list > .card:not(:last-child), #key-list > .card:not(:last-child) { margin-bottom: 12px; }
 
-/* 鼠标互动（触屏不设 hover）：小卡片浮起三件套；大容器描边+辉光；发丝线常开 hover */
 @media (hover: hover) and (pointer: fine) {
   .card.hoverable:hover, #pool-list > .card:hover, .key-card:hover,
-  .stat-card:hover, .pc-card:hover {
-    background: var(--card-glass-hover); border-color: var(--hairline-strong);
-    transform: translateY(-2px); box-shadow: var(--edge), var(--shadow-hover);
-  }
-  .provider-card:hover { border-color: var(--hairline-strong); }
-  .card:hover::before, .stat-card:hover::before, .pc-card:hover::before { opacity: 1; }
+  .stat-card:hover, .pc-card:hover { border-color: var(--hairline-strong); }
 }
 
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }   /* min(…,100%) 窄屏防轨道顶爆（v2.17.18） */
@@ -702,35 +603,14 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
   opacity: 0;
   transition: opacity var(--t2) var(--ease-out);
 }
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  /* v2.17.28 磨砂遮罩：这是桌面上最容易被看见的玻璃时刻（开弹窗整屏磨砂）。
-     原来 blur(7px) saturate(1.15) 配 .55 的实心暗底 —— 模糊算做了，被自己的遮罩吃光，视觉上就是一块黑纱。
-     现在换薄底 + 强模糊 + 饱和提升：背景透过来但读不清细节，这就是毛玻璃。
-     v2.17.29 再加光学层：整屏遮罩上给一束斜射窗光 + 四边折射暗带，
-     让「整块磨砂」读成「一整片有厚度的玻璃盖在页面上」。 */
-  .mask {
-    background:
-      linear-gradient(to bottom, var(--glass-fringe) 0, transparent 2px),
-      radial-gradient(90% 60% at 22% -12%, rgba(255, 255, 255, var(--glass-spec-a)), transparent 64%),
-      radial-gradient(70% 40% at 96% 108%, rgba(255, 255, 255, var(--glass-spec-b)), transparent 70%),
-      linear-gradient(to bottom, transparent 84%, rgba(0, 0, 0, var(--glass-refract-a))),
-      var(--overlay-glass);
-    -webkit-backdrop-filter: blur(16px) saturate(1.45); backdrop-filter: blur(16px) saturate(1.45);
-  }
-}
 .mask.on { opacity: 1; }
 .mask.off { opacity: 0; transition-duration: 140ms; }
-/* v2.17.29：弹窗遮罩也挂光斑层——整屏玻璃是桌面上最明显的一处，
-   高光随指针在整屏上滑动，这一下就把「一块磨砂纱」变成「一整片玻璃盖在页面上」。 */
-.mask > .hmg-sheen { z-index: 0; }
-.mask > .modal { z-index: 1; }
-/* 弹窗本体：v2.17.29 加边缘折射暗带 + 更亮的顶缘高光。
-   面板仍保持实心 surface-1（表单可读性优先，不做半透明），
-   但边缘要有玻璃厚度——否则遮罩是玻璃、面板是塑料，质感不连。 */
+body:has(> .mask.on) { overflow: hidden; }
 .modal {
   background: var(--surface-1); border: 1px solid var(--hairline); border-radius: var(--r-xl);
-  box-shadow: var(--glass-rim), inset 0 -20px 30px -24px rgba(0, 0, 0, var(--glass-refract-a)), var(--shadow-pop);
-  width: min(640px, 100%); max-height: 88vh; display: flex; flex-direction: column;
+  background-image: var(--panel-sheen);
+  box-shadow: var(--shadow-pop);
+  width: min(640px, 100%); max-height: 88vh; max-height: 88dvh; display: flex; flex-direction: column;
   opacity: 0; transform: translateY(12px) scale(.965);
   transition: transform var(--t3) var(--ease-out), opacity var(--t3) var(--ease-out);
 }
@@ -738,16 +618,17 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .mask.off .modal { opacity: 0; transform: translateY(6px) scale(.98); transition-duration: 140ms; }
 .modal.wide { width: min(880px, 100%); }
 .modal-head { display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-bottom: 1px solid var(--hairline); flex: none; }
-.modal-head .t { font-size: 16px; font-weight: 600; letter-spacing: -.2px; }
+.modal-head .t { min-width: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 600; }
 .modal-x {
-  margin-left: auto; width: 28px; height: 28px; border-radius: var(--r-sm); color: var(--ink-subtle);
+  margin-left: auto; width: 28px; height: 28px; flex: none; border-radius: var(--r-sm); color: var(--ink-subtle);
   font-size: 15px; display: flex; align-items: center; justify-content: center;
   transition: background-color var(--t1) ease, color var(--t1) ease, transform 160ms var(--ease-out);
 }
 .modal-x:hover { background: var(--wash); color: var(--ink); }
 .modal-x:active { transform: scale(.92); }
-.modal-body { padding: 18px 20px; overflow-y: auto; }
+.modal-body { min-width: 0; padding: 18px 20px; overflow-y: auto; overscroll-behavior: contain; }
 .modal-foot { display: flex; align-items: center; gap: 8px; padding: 13px 20px; border-top: 1px solid var(--hairline); flex: none; }
+.modal-foot[hidden] { display: none; }
 .modal-foot .right { margin-left: auto; display: flex; gap: 8px; }
 /* 表单弹窗动作行（页面级表单的 取消/保存）：主操作右下角是对话框通则；
    「左侧辅助动作 + .right 右组」范式不受影响（.right 的 auto margin 先吃掉全部富余空间）。 */
@@ -756,12 +637,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 
 .menu {
   position: absolute; z-index: 110; min-width: 160px; padding: 4px;
-  /* v2.17.28 这里试过真玻璃（半透明 + backdrop-filter），**实测后撤回**：
-     菜单挂在 body 下，底色由「菜单自身 ⊕ 背后内容」决定。强测把菜单正下方垫成纯白
-     （暗色主题最坏底色）后，删除项 err-ink #f0716f 的对比度从 4.71 掉到 **1.88**；
-     反解发现要让浅红在白底复合色上达 4.5，alpha 必须 ≥0.998——等于实心，没有玻璃可言。
-     macOS 菜单同理：接近不透明。侧栏/顶栏/弹窗遮罩/抽屉遮罩是真玻璃且实测达标，
-     **不是所有表面都该上玻璃**。 */
   background: var(--surface-3); border: 1px solid var(--hairline-strong); border-radius: var(--r-md);
   box-shadow: var(--edge), var(--shadow-pop);
   opacity: 0; transform: scale(.97) translateY(-3px);
@@ -776,7 +651,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .menu .danger:hover { background: var(--err-tint); }
 
 #hmg-toast {
-  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 200;
+  position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 200;
   display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none;
 }
 .toast {
@@ -827,8 +702,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
    约束没落实干净的地方。改 ink-subtle（暗 5.90 / 亮 6.40）+ 提到 12px。 */
 .grp-caret { color: var(--ink-subtle); font-size: 12px; transition: transform var(--t2) var(--ease-out); }
 .grp-section.collapsed .grp-caret { transform: rotate(-90deg); }   /* v2.17.20：旧 display:none 规则已随高度动画移除 */
-.grp-name { font-weight: 600; color: var(--ink); }
-.grp-count { color: var(--ink-subtle); font-size: 12px; }
+.grp-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; color: var(--ink); }
+.grp-count { flex: none; color: var(--ink-subtle); font-size: 12px; }
 .grp-x { margin-left: auto; width: 22px; height: 22px; border-radius: var(--r-xs); color: var(--ink-tertiary); font-size: 12px; transition: background-color var(--t1) ease, color var(--t1) ease, transform 160ms var(--ease-out); }
 .grp-x { position: relative; }
 .grp-x::before { content: ""; position: absolute; inset: -4px; border-radius: var(--r-xs); }  /* v2.17.13 命中区 22→30px */
@@ -879,9 +754,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .grp-mgmt-ops button:hover:not(:disabled) { background: var(--wash); color: var(--ink); }
 .grp-mgmt-ops button:disabled { opacity: .3; cursor: not-allowed; }
 .grp-mgmt-del:hover { color: var(--err-ink) !important; }
-.grp-mgmt-name { cursor: pointer; }
+.grp-mgmt-name { min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
 .grp-mgmt-name:hover { color: var(--accent-hover); }
-.grp-mgmt-count { margin-left: auto; color: var(--ink-tertiary); font-size: 12px; }
+.grp-mgmt-count { flex: none; margin-left: auto; color: var(--ink-tertiary); font-size: 12px; }
 .grp-mgmt-empty { color: var(--ink-tertiary); font-size: 12.5px; padding: 4px 0; }
 .grp-row-cog.on { background: var(--surface-3); color: var(--ink); }
 
@@ -919,9 +794,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 /* 活跃点：5s 轮询页的「活着」指示（emil：状态指示动效，2.4s 慢脉冲不抢焦点） */
 /* v2.17.13 轮询数值变化反馈（emil：状态指示目的；变了才闪一次，不变零动画） */
 .live-chg { animation: liveFlash .8s var(--ease-out); }
-@keyframes liveFlash { 0% { color: var(--acc-ink); text-shadow: 0 0 14px var(--acc-tint); } 100% { text-shadow: 0 0 0 transparent; } }
-.live-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--success); margin-right: 6px; vertical-align: 1px; animation: livePulse 2.4s ease-out infinite; }
-@keyframes livePulse { 0% { box-shadow: 0 0 0 0 rgba(39, 166, 68, .40); } 70% { box-shadow: 0 0 0 6px rgba(39, 166, 68, 0); } 100% { box-shadow: 0 0 0 0 rgba(39, 166, 68, 0); } }
+@keyframes liveFlash { 0% { color: var(--acc-ink); } 100% { color: inherit; } }
+.live-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--success); margin-right: 6px; vertical-align: 1px; }
 /* 按钮忙态：异步动作的立即反馈（旋转快 = 感知更快；hmg.js hmgBusy 驱动） */
 .btn.busy { pointer-events: none; opacity: .8; }
 .btn.busy::before { content: ""; width: 12px; height: 12px; flex: none; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: hmgSpin .6s linear infinite; }
@@ -931,146 +805,152 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
    原元素的变淡由页面在拖影快照拍完后异步加内联透明度——同步加会让拖影同拍变淡发糊。 ── */
 .dragging { user-select: none; -webkit-user-select: none; }
 
-/* ── 10.6 科技氛围层：噪点+暗角+双层网格基底 + 每页身份色极光双速缓漂 + 品牌渐变流动 ──
-   全部 transform/opacity 动画（合成器线程，emil：恒动只留给氛围不留给交互）；
-   噪点（feTurbulence 去饱和）/暗角/大网格为静态层——抗色带、加纵深，打破纯平底色；
-   v2.17.14：六页六组 --aura-* 身份色（上方表），舷光/顶辉光/极光团/斜光轴全部吃变量——
-   切页即换「房间光」，后台不再是同一张底色；alpha 全局统一，AA 实测见变量表注释。
-   两个漂移层周期 26s/38s 互质不锁步，且分踞上部与下部（覆盖全视口）。
-   亮色主题同构淡彩版：三向辉光 + 粉彩极光 + 噪点/大网格上白底（高饱和会脏，全族降 alpha），
-   暗角白底退场（边缘压暗读作屏幕脏）；reduced-motion 由全局冻结规则接管。
-   注：html::before 的 position:fixed 在老 Safari 可能退化为随滚动（辉光位置略移，可容忍）。 */
-:root { --noise-url: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='180'%20height='180'%3E%3Cfilter%20id='n'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='0.8'%20numOctaves='2'%20stitchTiles='stitch'/%3E%3CfeColorMatrix%20type='saturate'%20values='0'/%3E%3C/filter%3E%3Crect%20width='180'%20height='180'%20filter='url(%23n)'%20opacity='.05'/%3E%3C/svg%3E"); }
-/* v2.17.14 每页身份色：data-page 六页六组 aura 三元组（裸 R G B，rgb(var(--aura-x) / α) 消费）。
-   色相全亮保身份感，alpha 全局统一不随页变（暗 .15/.12/.10、亮 .21/.165/.175，见下方两条 stack）——
-   WCAG 实测：两主题 × 六页「舷光核心」「左上辉光簇」两处峰值叠点 ink-subtle 全部 ≥4.5:1
-   （plugins 原值差半档，整页 0.92×V 微降后全过）；ink-tertiary 使用面约束（只许 canvas/surface-1
-   空态与卡内）本就不进 aura 顶带，不另设阈值。html::before 看不到 body 作用域的自定义属性
-   （自定义属性不向上继承），故底角辉光保持品牌靛青静态、不参与每页换色。
-   v2.17.17 亮色粉彩版：灰底白卡留白占七成，色只能从底缝/页头透出——亮色在下方换用「混白 40%」
-   的高亮度粉彩三元组 + 提到 .21/.165/.175（粉彩自身亮度高，叠画布不掉 L，六页双峰值仍 ≥4.55；
-   直接复用暗色原色提 alpha 会把画布拉暗、ink-subtle 跌破 4.5）。 */
-:root[data-theme="light"] body { --aura-a: 180 188 255; --aura-b: 158 166 228; --aura-c: 148 197 254; }
-:root[data-theme="light"] body[data-page="pools"]   { --aura-a: 202 185 252; --aura-b: 191 152 234; --aura-c: 158 166 228; }
-:root[data-theme="light"] body[data-page="stats"]   { --aura-a: 140 225 255; --aura-b: 136 193 255; --aura-c: 129 229 217; }
-:root[data-theme="light"] body[data-page="logs"]    { --aura-a: 160 201 252; --aura-b: 161 163 247; --aura-c: 122 229 245; }
-:root[data-theme="light"] body[data-page="keys"]    { --aura-a: 217 181 253; --aura-b: 202 185 252; --aura-c: 158 166 228; }
-:root[data-theme="light"] body[data-page="plugins"] { --aura-a: 127 219 208; --aura-b: 137 215 243; --aura-c: 131 218 187; }
-body { --aura-a: 130 143 255; --aura-b: 94 106 210; --aura-c: 76 159 254; }   /* model：品牌靛蓝（默认） */
-body[data-page="pools"]   { --aura-a: 167 139 250; --aura-b: 148 84 220; --aura-c: 94 106 210; }   /* 紫 */
-body[data-page="stats"]   { --aura-a: 64 205 255;  --aura-b: 56 152 255; --aura-c: 45 212 191; }   /* 青 */
-body[data-page="logs"]    { --aura-a: 96 165 250;  --aura-b: 99 102 241; --aura-c: 34 211 238; }   /* 天蓝 */
-body[data-page="keys"]    { --aura-a: 192 132 252; --aura-b: 167 139 250; --aura-c: 94 106 210; }  /* 紫红 */
-body[data-page="plugins"] { --aura-a: 41 195 176;  --aura-b: 59 189 235; --aura-c: 48 194 141; }   /* 青绿（0.92×V） */
-html::before {
-  content: ""; position: fixed; inset: -22%; z-index: -1; pointer-events: none;
-  filter: blur(38px);
-  background:
-    radial-gradient(560px 420px at 78% 78%, rgba(178, 118, 235, .12), transparent 70%),
-    radial-gradient(640px 460px at 16% 90%, rgba(64, 205, 255, .09), transparent 70%);
-  animation: ambientDrift 38s var(--ease-io) infinite alternate;
+/* 桌面交互：短促扫光和立体反馈，保留控件命中区。 */
+@keyframes hmgNavSelected {
+  from { scale: .86; opacity: .75; }
+  52% { scale: 1.15; opacity: 1; }
+  to { scale: 1; opacity: 1; }
 }
-@keyframes ambientDrift {
-  0%   { transform: translate3d(2%, -1%, 0) scale(1) rotate(0deg); opacity: .72; }
-  100% { transform: translate3d(-5%, 4%, 0) scale(1.12) rotate(-6deg); opacity: 1; }
+@keyframes hmgNavIndicator {
+  from { transform: scaleY(.35); opacity: .55; }
+  to { transform: scaleY(1); opacity: 1; }
 }
-body::before {
-  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background:
-    /* v2.17.28 侧栏色场：玻璃要「透出点什么」才读得出是玻璃。
-       原来侧栏背后是一块近乎纯色的画布 + alpha .09~.15 的氛围渐变——模糊一个平坦的东西
-       等于什么都没发生，这就是「有 backdrop-filter 但看不出毛玻璃」的根因。
-       这里给侧栏正后方垫一片有颜色有明暗的场（渐变收在 x≈190px 内，不侵占内容区），
-       侧栏的 backdrop-filter 才有东西可折射。形状贴着侧栏走，不影响正文对比度。
-       两团而不是一团：单团渐变被 26px 模糊后是一块平色，边缘读不出厚度；
-       两团错位叠出明暗差，透过来才像一块有厚度的磨砂板。 */
-    radial-gradient(150px 230px at 4% 24%, rgb(var(--aura-c) / .26), transparent 70%),
-    radial-gradient(300px 120% at -2% 44%, rgb(var(--aura-b) / .34), transparent 72%),
-    radial-gradient(130% 100% at 50% 28%, transparent 55%, rgba(4, 5, 9, .46) 100%),
-    var(--noise-url),
-    /* v2.17.14 斜向光轴：一道从左上打进舱内的柔光，给平底加方向性（宽透明停渐变防色带） */
-    linear-gradient(115deg, transparent 42%, rgb(var(--aura-a) / .05) 50%, transparent 61%),
-    /* v2.17.13 舷光 → v2.17.14 每页身份色+提亮（.12→.15，1100→1240 宽） */
-    radial-gradient(1240px 400px at 50% -12%, rgb(var(--aura-a) / .15), transparent 70%),
-    radial-gradient(760px 360px at 20% -8%, rgb(var(--aura-b) / .12), transparent 70%),
-    radial-gradient(920px 500px at 86% -14%, rgb(var(--aura-c) / .09), transparent 70%),
-    linear-gradient(rgba(255, 255, 255, .05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, .05) 1px, transparent 1px),
-    linear-gradient(rgba(255, 255, 255, .028) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, .028) 1px, transparent 1px);
-  background-size: auto, auto, auto, 180px 180px, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;
+@keyframes hmgButtonGlint {
+  0% { opacity: 0; background-position: 100% 0; }
+  16%, 70% { opacity: 1; }
+  100% { opacity: 0; background-position: 0 0; }
 }
-body::after {
-  content: ""; position: fixed; top: -240px; left: 4%; width: 780px; height: 560px; z-index: -1;
-  pointer-events: none; filter: blur(34px);
-  background:
-    radial-gradient(closest-side at 34% 46%, rgb(var(--aura-b) / .11), transparent),
-    radial-gradient(closest-side at 68% 58%, rgb(var(--aura-c) / .08), transparent);
-  transform-origin: 40% 40%;
-  animation: auroraDrift 26s var(--ease-io) infinite alternate;
+@keyframes hmgActionRefresh {
+  from { transform: rotate(0); }
+  to { transform: rotate(360deg); }
 }
-@keyframes auroraDrift {
-  0%   { transform: translate3d(-4%, 0, 0) scale(1) rotate(0deg); opacity: .7; }
-  50%  { transform: translate3d(13%, 4%, 0) scale(1.14) rotate(7deg); opacity: 1; }
-  100% { transform: translate3d(-2%, 8%, 0) scale(.94) rotate(-5deg); opacity: .8; }
+@keyframes hmgActionCheck {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
 }
-:root[data-theme="light"] body::before {
-  background:
-    /* v2.17.28 侧栏色场（亮色版）：浅画布上用粉彩色场 .30 + 一团更饱和的冷色 .16——
-       亮色画布本来就亮，色场给多了会把文字压到 4.5:1 以下，靠实像素复核卡着上限。 */
-    radial-gradient(150px 230px at 4% 24%, rgb(var(--aura-c) / .16), transparent 70%),
-    radial-gradient(300px 120% at -2% 44%, rgb(var(--aura-b) / .30), transparent 72%),
-    var(--noise-url),
-    /* 亮色斜光轴（更淡） */
-    linear-gradient(115deg, transparent 42%, rgb(var(--aura-a) / .09) 50%, transparent 61%),
-    /* v2.17.14 亮色每页身份色粉彩版（晨空冷带提亮一档） */
-    radial-gradient(1240px 400px at 50% -12%, rgb(var(--aura-a) / .21), transparent 70%),
-    radial-gradient(760px 360px at 20% -8%, rgb(var(--aura-b) / .165), transparent 70%),
-    radial-gradient(920px 440px at 86% -12%, rgb(var(--aura-c) / .14), transparent 70%),
-    radial-gradient(640px 400px at 88% 110%, rgb(var(--aura-b) / .14), transparent 70%),
-    linear-gradient(rgba(94, 106, 210, .055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(94, 106, 210, .055) 1px, transparent 1px),
-    linear-gradient(rgba(94, 106, 210, .028) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(94, 106, 210, .028) 1px, transparent 1px);
-  background-size: auto, auto, 180px 180px, auto, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;
+@keyframes hmgActionDelete {
+  38% { transform: rotate(-17deg) translateY(-1px); }
+  68% { transform: rotate(9deg); }
+  to { transform: none; }
 }
-/* 亮色极光：display:none 改粉彩版（同位同动画，仅换色）——白底上的甜点感 */
-:root[data-theme="light"] body::after {
-  background:
-    radial-gradient(closest-side at 34% 46%, rgb(var(--aura-b) / .175), transparent),
-    radial-gradient(closest-side at 68% 58%, rgb(var(--aura-c) / .15), transparent);
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .btn {
+    position: relative;
+    transition: transform 230ms cubic-bezier(.2, .75, .25, 1.16), box-shadow var(--t2) ease,
+                background-color var(--t1) ease, border-color var(--t1) ease, color var(--t1) ease;
+  }
+  .btn-primary { --control-gleam: rgb(255 255 255 / .17); }
+  :is(.btn-danger, .btn-ghost.danger-hover) {
+    --control-line: var(--err-line);
+    --control-halo: var(--err-tint);
+    --control-gleam: rgb(229 112 133 / .15);
+  }
+  .btn:not(:disabled, [aria-disabled="true"], .busy):hover {
+    transform: translateY(-3px);
+    isolation: isolate;
+    border-color: var(--control-line);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / .26),
+                0 0 0 2px var(--control-halo), 0 8px 14px -4px var(--control-shadow);
+  }
+  /* 抬起后补足原来的底边命中区，按下时补足抬起的位置。 */
+  .btn:not(:disabled, [aria-disabled="true"], .busy):hover::before {
+    content: ""; position: absolute; inset: -1px -1px -5px;
+  }
+  .btn:not(:disabled, [aria-disabled="true"], .busy):active::before { top: -5px; }
+  .btn:not(:disabled, [aria-disabled="true"], .busy):hover::after {
+    content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(112deg, transparent 28%, var(--control-gleam) 49%, transparent 70%) 100% 0 / 260% 100%;
+    animation: hmgButtonGlint 530ms ease-out both;
+  }
+  .btn:not(:disabled, [aria-disabled="true"], .busy):active {
+    transform: translateY(0);
+    transition-duration: 85ms;
+    box-shadow: inset 0 2px 5px var(--control-shadow), 0 0 0 1px var(--control-line);
+  }
+  .btn:active::after { opacity: 0; visibility: hidden; }
+  .btn > svg { transition: transform 240ms var(--ease-out); }
+  .btn:not(:disabled, [aria-disabled="true"], .busy):hover > svg {
+    transform: var(--action-hover-transform, translateY(-1.5px) scale(1.08));
+    animation: var(--action-hover-animation, none);
+  }
+  .btn:not(:disabled, [aria-disabled="true"], .busy):active > svg { transform: scale(.88); animation: none; }
+  .btn[data-motion="add"] { --action-hover-transform: rotate(90deg) scale(1.17); }
+  .btn[data-motion="edit"] { --action-hover-transform: translate(1px, -1px) rotate(-18deg); }
+  .btn[data-motion="settings"] { --action-hover-transform: rotate(65deg) scale(1.10); }
+  .btn[data-motion="test"] { --action-hover-transform: translateY(-2px) scale(1.18); }
+  .btn[data-motion="refresh"] { --action-hover-animation: hmgActionRefresh 520ms var(--ease-out); }
+  .btn[data-motion="delete"] { --action-hover-animation: hmgActionDelete 370ms var(--ease-out); }
+  .btn[data-motion="save"]:not(:disabled, [aria-disabled="true"], .busy):hover > svg path[pathLength="1"] {
+    stroke-dasharray: 1;
+    animation: hmgActionCheck 370ms var(--ease-out);
+  }
+
+  :is(.nav-item, .pill-key, .theme-btn, .modal-x, .menu button, .menu a, .seg button,
+      .grp-mgmt-ops button, .grp-x, .ic-btn:not(.btn), .acc > summary) {
+    transition: background-color var(--t1) ease, color var(--t1) ease, box-shadow var(--t1) ease;
+  }
+  :is(.nav-item, .pill-key, .theme-btn, .modal-x, .menu button, .menu a, .seg button,
+      .grp-mgmt-ops button, .grp-x, .ic-btn:not(.btn), .acc > summary):not(:disabled, [aria-disabled="true"]):hover {
+    background-color: var(--control-tint);
+    box-shadow: inset 0 0 0 1px var(--control-line);
+  }
+  .pill-key.no-key:hover { background-color: var(--warn-tint); color: var(--warn-ink); }
+  :is(.modal-x, .menu .danger, .grp-x, .grp-mgmt-del):hover:not(:disabled, [aria-disabled="true"]) {
+    background-color: var(--err-tint); color: var(--err-ink);
+    box-shadow: inset 0 0 0 1px var(--err-line);
+  }
+  :is(.nav-item, .pill-key, .theme-btn, .modal-x, .menu button, .menu a, .seg button,
+      .grp-mgmt-ops button, .grp-x, .ic-btn:not(.btn), .acc > summary):active:not(:disabled, [aria-disabled="true"]) {
+    transform: none;
+    box-shadow: inset 0 1px 4px var(--control-shadow), inset 0 0 0 1px var(--control-line);
+  }
+
+  .nav-item > svg, .nav-item svg path, .theme-icon, .menu :is(button, a) > svg {
+    transition: transform 240ms var(--ease-out), color var(--t1) ease;
+  }
+  .nav-item:is(:hover, :focus-visible) > svg { color: var(--acc-ink); }
+  .nav-item.on > svg { animation: hmgNavSelected 340ms var(--ease-out); }
+  .nav-item.on::before { animation: hmgNavIndicator 240ms var(--ease-out); }
+  .nav-item[data-nav="model"]:is(:hover, :focus-visible) > svg { transform: rotate(-12deg) scale(1.1); }
+  .nav-item[data-nav="pools"]:is(:hover, :focus-visible) svg path:first-child { transform: translateY(-2.5px); }
+  .nav-item[data-nav="pools"]:is(:hover, :focus-visible) svg path:last-child { transform: translateY(2px); }
+  .nav-item[data-nav="stats"] svg path { transform-box: fill-box; transform-origin: center bottom; }
+  .nav-item[data-nav="stats"]:is(:hover, :focus-visible) svg path:nth-child(1) { transform: scaleY(1.55); }
+  .nav-item[data-nav="stats"]:is(:hover, :focus-visible) svg path:nth-child(2) { transform: scaleY(.74); transition-delay: 25ms; }
+  .nav-item[data-nav="stats"]:is(:hover, :focus-visible) svg path:nth-child(3) { transform: scaleY(1.33); transition-delay: 50ms; }
+  .nav-item[data-nav="logs"]:is(:hover, :focus-visible) svg path:nth-child(1) { transform: translateX(1.5px); }
+  .nav-item[data-nav="logs"]:is(:hover, :focus-visible) svg path:nth-child(2) { transform: translateX(-2.5px); transition-delay: 25ms; }
+  .nav-item[data-nav="logs"]:is(:hover, :focus-visible) svg path:nth-child(3) { transform: translateX(1.5px); transition-delay: 50ms; }
+  .nav-item[data-nav="keys"]:is(:hover, :focus-visible) > svg { transform: rotate(18deg) scale(1.08); }
+  .nav-item[data-nav="plugins"]:is(:hover, :focus-visible) > svg { transform: translateY(-2.5px); }
+  .menu :is(button, a):hover > svg { transform: translateX(2px); }
+  .theme-btn:hover .theme-icon { transform: rotate(15deg); }
+
+  .seg button { position: relative; }
+  .seg button::after {
+    content: ""; position: absolute; inset: auto 19% 3px; height: 2px;
+    border-radius: 2px; background: var(--acc-ink); pointer-events: none;
+    opacity: 0; transform: scaleX(.25);
+    transition: transform var(--t2) var(--ease-out), opacity var(--t1) ease;
+  }
+  .seg button:not(:disabled):is(:hover, .on)::after { opacity: 1; transform: scaleX(1); }
+
+  .switch i { transition: background-color var(--t2) ease, border-color var(--t1) ease, box-shadow var(--t1) ease; }
+  .switch i::after { transition: transform .18s var(--ease-out), background-color var(--t2) ease, scale var(--t1) var(--ease-out); }
+  .switch:hover input:not(:disabled) + i { border-color: var(--control-line); box-shadow: 0 0 0 3px var(--control-halo); }
+  .switch:hover input:focus-visible + i { box-shadow: 0 0 0 2px var(--focus-ring), 0 0 0 4px var(--control-halo); }
+  .switch:hover input:not(:disabled) + i::after { scale: 1.1; }
+  .switch:active input:not(:disabled) + i::after { scale: .86; }
+
+  .inp:not(:disabled):hover { border-color: var(--control-line); }
+  .inp:not(:disabled, :focus):hover { box-shadow: 0 0 0 2px var(--control-halo); }
+  .grp-head { transition: background-color var(--t1) ease, border-color var(--t1) ease, box-shadow var(--t1) ease; }
+  .grp-head:hover { box-shadow: inset 0 0 0 1px var(--control-line); }
+  .grp-head:active { box-shadow: inset 0 1px 4px var(--control-shadow), inset 0 0 0 1px var(--control-line); }
+  .grp-mgmt-name:hover, .link:hover { text-decoration: underline; text-underline-offset: .18em; }
+  .chk:hover { color: var(--ink); }
 }
-/* 注意：:root 即 html，不能写 ":root[...] html::before"（自己不是自己的后代，永不匹配） */
-:root[data-theme="light"]::before {
-  background:
-    radial-gradient(560px 420px at 78% 78%, rgba(148, 84, 220, .12), transparent 70%),
-    radial-gradient(640px 460px at 16% 90%, rgba(38, 158, 215, .10), transparent 70%);
-}
-/* 手机：大模糊层降 blur 半径省 GPU（视觉差异可忽略） */
-@media (max-width: 767px) { html::before, body::after { filter: blur(26px); } }
-/* 品牌 Logo：渐变缓慢流动（27px 方片上的 paint 级动画，成本可忽略） */
-.hmg-brand .logo {
-  background: linear-gradient(135deg, #8f9aff 0%, #5e6ad2 34%, #4a53b6 66%, #8f9aff 100%);
-  background-size: 280% 280%;
-  animation: brandFlow 9s ease-in-out infinite;
-}
-@keyframes brandFlow { 0%, 100% { background-position: 0% 24%; } 50% { background-position: 100% 76%; } }
-/* 主按钮 hover：辉光扫过（feedback-tied，非恒动） */
-.btn-primary { position: relative; overflow: hidden; }
-.btn-primary::after {
-  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 46%; pointer-events: none;
-  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .22), transparent);
-  transform: translateX(-130%) skewX(-12deg);
-}
-/* 进度条数据流光：有填充的条上恒有一道微光缓慢流过——「数据在流」的仪表盘活感 */
-.stat-fill, .bar > i, .q-row .q-track i { position: relative; }
-.stat-fill::after, .bar > i::after, .q-row .q-track i::after {
-  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 42%; pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .20), transparent);
-  transform: translateX(-120%);
-  animation: fillFlow 3.2s linear infinite;
-}
-@keyframes fillFlow { to { transform: translateX(360%); } }
 
 /* ── 11. 动效 ─────────────────────────────────────────────── */
 /* 唯一的编排时刻：页面载入 → 主区浮起，卡片 40ms 级差瀑布（emil：30-80ms 级差，全套 <500ms）。
@@ -1100,83 +980,102 @@ body::after {
   /* 行内操作 hover 显现（:focus-within 保键盘可达）——密集列表去噪的核心手段 */
   .model-row .m-actions { opacity: 0; transform: translateX(4px); transition: opacity var(--t2) var(--ease-out), transform var(--t2) var(--ease-out); }
   .model-row:hover .m-actions, .model-row:focus-within .m-actions { opacity: 1; transform: none; }
-  /* 主按钮辉光扫过：hover 触发一次（feedback-tied，非恒动） */
-  .btn-primary:hover::after { animation: sheenSweep .9s var(--ease-out) .05s 1; }
 }
-@keyframes sheenSweep { to { transform: translateX(360%) skewX(-12deg); } }
 
 @media (prefers-reduced-motion: reduce) {
   /* 减动效 = 少而柔，不是零：保留透明度/颜色过渡帮助理解，去掉位移类动画 */
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
   .stagger > *, .fade-in { animation: hmgFade .2s ease both; }
   .modal, .menu, .toast { transform: none !important; }
+  .btn:active, .seg button:active, .modal-x:active { transform: none; }
+  .switch i, .switch i::after { transition: none; }
   .bar > i, .q-row .q-track i { transition: width 0s; }
   /* v2.17.20：全局只压 animation-*，transition-* 不在其列——分组收放的高度过渡是
      位移类，须显式降级为瞬时切换（保留颜色/透明度过渡）。 */
   .grp-body, .grp-inner, .grp-caret { transition-duration: .01ms !important; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  /* 减透明 = 材质变实心（apple：frostier/solid）
-     v2.17.29：实心面上「光学层」全部失去意义（没有可折射的背景，也没有边缘），
-     一并关掉——否则会在实心画布上留下一道假的边缘暗带与彩边。 */
-  #hmg-sidebar, #hmg-topbar { background: var(--canvas); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .mask { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--overlay); }
-  #hmg-drawermask { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--overlay); }
-  /* v2.17.30：卡片同样降级为实心 surface-1（减透明 = 材质变实心） */
-  .card, .stat-card, .pc-card {
-    background: var(--surface-1);
-    -webkit-backdrop-filter: none; backdrop-filter: none;
+  #hmg-sidebar {
+    background: var(--surface-1); -webkit-backdrop-filter: none; backdrop-filter: none;
   }
-  .hmg-sheen { display: none; }
 }
 
 /* 小字号排版：轻微正字距助读（apple：大字负字距/小字微正字距，never one value for all sizes） */
 .badge, .chip, .hint, .fld, .fg > label, .stat-sub, .grp-count, .grp-mgmt-count, .card-title .sub, .page-head .sub { letter-spacing: .01em; }
 
 /* ── 12. 响应式 ───────────────────────────────────────────── */
-@media (max-width: 1199px) {
-  #hmg-sidebar { width: 60px; padding: 12px 8px; }
-  .hmg-brand .brand-txt, .nav-item span.lb, .hmg-side-foot .pill-key { display: none; }
-  .hmg-brand { justify-content: center; padding: 6px 0 14px; }
-  .nav-item { justify-content: center; padding: 8px 0; }
-  .hmg-side-row { justify-content: center; }
-  .hmg-main { padding: 20px 20px 48px 84px; }
+@media (min-width: 768px) and (max-width: 1199px) {
+  :root { --side-width: 64px; }
+  #hmg-sidebar { padding-inline: 8px; }
+  .hmg-brand .brand-txt, .nav-item .lb, .hmg-side-foot .pk-t, .hmg-side-foot .theme-label { display: none; }
+  .hmg-brand { justify-content: center; padding-inline: 0; }
+  .nav-item, .pill-key, .hmg-side-foot .theme-btn { justify-content: center; padding-inline: 0; }
+}
+@media (max-width: 1023px) {
+  .page-head {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "title" "description" "actions";
+  }
+  .page-head .toolbar { justify-content: flex-start; margin-top: 8px; }
 }
 @media (max-width: 767px) {
+  html { scroll-padding-top: var(--bar-height); }
   #hmg-topbar { display: flex; }
-  /* v2.17.18：抽屉从顶栏（52px）下缘起滑——此前 top:0 时品牌/版本块整块被顶栏盖住（实拍取证） */
-  #hmg-sidebar { width: 280px; top: 52px; transform: translateX(-103%); box-shadow: var(--shadow-pop); }
-  body.drawer-open #hmg-sidebar { transform: translateX(0); }
-  #hmg-sidebar .hmg-brand .brand-txt,
-  #hmg-sidebar .nav-item span.lb, #hmg-sidebar .hmg-side-foot .pill-key { display: flex; }
-  #hmg-sidebar .nav-item { justify-content: flex-start; padding: 10px 12px; min-height: 40px; }
-  #hmg-sidebar .hmg-side-row { justify-content: flex-start; }
-  .hmg-main { padding: 14px 12px 40px; animation: none; }
-  .page-head h1 { font-size: 18px; }
-  .grid, .grid-tight { grid-template-columns: minmax(0, 1fr); }
-  .frm-row, .frm-row3 { grid-template-columns: 1fr; }
-  /* v2.17.28（§审计）：工单 §6 定的「触控目标 ≥40px」在实现里没落地——实测手机上
-     btn-sm/btn-xs 只有 34px 高、图标钮宽 38px、theme-btn 32×32、pill-key 28px、
-     th-input 29px，全部低于 40px（这是手指唯一能点的东西，比视觉密度更要紧）。
-     本轮对齐到 40px：字号/横向内距仍分 sm/xs 档，视觉密度不塌，命中区达标。 */
-  .btn { min-height: 40px; min-width: 40px; }
-  .btn-sm, .btn-xs { min-height: 40px; }
-  .btn-sm { padding: 0 12px; }
-  .btn-xs { padding: 0 10px; }
-  .theme-btn { width: 40px; height: 40px; }
-  .pill-key { min-height: 40px; }
-  .inp { min-height: 40px; }
-  .th-input { min-height: 40px; }
-  .seg button, .seg.sm button { min-height: 40px; padding: 0 14px; }
+  #hmg-sidebar {
+    width: min(296px, 88vw); top: var(--bar-height);
+    visibility: hidden; transform: translateX(-100%);
+    background: var(--surface-1); box-shadow: var(--shadow-pop);
+    background-image: var(--rail-sheen);
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+    transition: transform 240ms var(--ease-drawer), visibility 0s linear 240ms;
+  }
+  body.drawer-open { overflow: hidden; }
+  body.drawer-open #hmg-sidebar { visibility: visible; transform: none; transition-delay: 0s; }
+  .hmg-nav { overscroll-behavior: contain; }
+  .nav-item { min-height: 44px; }
+  .hmg-main {
+    margin-left: 0;
+    padding: 16px max(12px, env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .page-head { column-gap: 0; margin-bottom: 16px; padding-bottom: 12px; }
+  .page-head h1 { font-size: 23px; }
+  .page-head .sub { white-space: normal; overflow-wrap: anywhere; }
+  .page-head .toolbar { gap: 6px; }
+  .page-head .toolbar .seg { max-width: 100%; flex-wrap: wrap; border-radius: var(--r-md); }
+  .page-head .toolbar .seg button { min-height: 44px; padding-inline: 8px; }
+  .grid, .grid-tight, .frm-row, .frm-row3 { grid-template-columns: minmax(0, 1fr); }
   .mask { padding: 0; align-items: stretch; }
   .modal, .modal.wide {
     width: 100%; height: 100%; max-height: 100%; border-radius: 0; border: none;
-    transform: translateY(20px);   /* 移动端 sheet：自下滑入 */
+    transform: translateY(12px);
   }
   .mask.on .modal { transform: none; }
-  .modal-body { flex: 1; }
-  .modal-foot { padding-bottom: calc(13px + env(safe-area-inset-bottom)); }
+  .modal-head { padding: env(safe-area-inset-top) 12px 0; min-height: calc(52px + env(safe-area-inset-top)); }
+  .modal-body { flex: 1; padding: 16px max(12px, env(safe-area-inset-right)) 16px max(12px, env(safe-area-inset-left)); }
+  .modal-foot { flex-wrap: wrap; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); }
+  .modal-foot .right, .modal-actions .right { flex-wrap: wrap; justify-content: flex-end; }
+  .modal-body:has(+ .modal-foot[hidden]) {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
   .toast { max-width: 92vw; }
-  /* v2.17.19：窄屏收窄组内缩进（28→16px，含 2px 导轨），层级信号保留但不让成员卡再窄一截 */
-  .grp-body { margin-left: 4px; padding: 8px 0 2px 10px; }
+  .grp-body { margin-left: 4px; padding: 8px 0 2px 8px; }
+  .grp-head, .grp-mgmt-ops button { min-height: 44px; }
+  .grp-mgmt-ops button { width: 44px; }
+  .stagger > *, .fade-in { animation: none; }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  #hmg-sidebar { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .btn, .pill-key, .inp, .th-input, .seg button, .seg.sm button, .menu button, .menu a,
+  .page-head .toolbar .btn, .page-head .toolbar .inp { min-height: 44px; }
+  .btn { min-width: 44px; }
+  .btn-sm { padding-inline: 12px; }
+  .btn-xs { padding-inline: 10px; }
+  .theme-btn, .modal-x { width: 44px; height: 44px; }
+  .switch { width: 44px; height: 44px; }
+  .switch i { inset: 12px 5px; }
+  .inp, .th-input, .page-head .toolbar .inp { font-size: 16px; }
+}
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  #hmg-sidebar, #hmg-drawermask { transition: none; }
 }

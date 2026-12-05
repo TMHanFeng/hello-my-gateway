@@ -2499,38 +2499,26 @@ def main():
         # 共享资产层单源：grp 套件/成本预估/节省统计/轮询管理/双主题全在 hmg.js·hmg.css，六页零复制
         _hmgjs = open(os.path.join(REPO, "static", "hmg-admin", "assets", "hmg.js"), encoding="utf-8").read()
         _hmgcss = open(os.path.join(REPO, "static", "hmg-admin", "assets", "hmg.css"), encoding="utf-8").read()
-        check("T40k 共享资产单源(hmg.js: 分组收纳/成本预估/节省统计/轮询管理/壳注入/双主题; hmg.css: Linear双token/三断点/减动效)",
+        check("T40k 共享资产单源(hmg.js: 分组收纳/成本预估/节省统计/轮询管理/壳注入/双主题; hmg.css: 双主题变量/断点/减动效)",
               all(s in _hmgjs for s in ("function grpWrapHtml", "function grpSyncFromDOM", "function grpOpenSettings",
                   "function _parsePeakWindows", "function recalcCost", "function saveCostPrices",
                   "function showHeadroomStats", "const hmgPoll", "function hmgSetTheme", "function hmgRenderShell",
                   "function gwGroupsBoot"))
               and all(s in _hmgjs for s in ("function hmgHue", "function hmgAvatar", "function hmgAvatarDot", "function hmgBusy"))
-              and all(s in _hmgcss for s in ("--canvas: #131418", "--canvas: #eef0f4", "--accent: #5e6ad2",
-                                             "@media (max-width: 1199px)", "@media (max-width: 767px)",
-                                             "prefers-reduced-motion", "--hue0: #8f9aff", ".hmg-av {",
-                                             "livePulse", "skelSweep", "hmgSpin",
-                                             "auroraDrift", "fillFlow", "brandFlow", "body::before")), None)
+              and _hmgcss.count("--canvas:") == 2
+              and all(s in _hmgcss for s in ('[data-theme="light"]', "--accent:",
+                                             "(max-width: 1199px)", "(max-width: 767px)",
+                                             "prefers-reduced-motion", ".hmg-av {", "hmgSpin")), None)
         # 残留闸复核：admin/hfadmin 双面板文件未引入任何 hmg 引用（文件级零改动由 git diff 把关，此处锚点复核）
         check("T40l 双面板零污染复核(两面板无 hmg-admin 引用,原余量锚点仍在你位)",
               "hmg-admin" not in _hf and "hmg-admin" not in _idx
               and "pq-inline" in _hf and "pq-inline" in _idx, None)
-        # v2.17.7 氛围背景丰富化：第二漂移层（html::before 紫+青双色 38s）+ 静态噪点/暗角/大网格 + 亮色淡晕 + 手机降 blur
-        # （色值锚点随 v2.17.14 提亮同步：暗角 .38→.46、底角 .09/.07→.12/.09、亮 html 淡晕 .055→.09）
-        check("T40m 氛围背景丰富化(第二漂移层紫青双色/feTurbulence噪点/暗角/大网格/亮色淡晕/手机降blur)",
-              all(s in _hmgcss for s in ("html::before", "ambientDrift", "feTurbulence", "feColorMatrix",
-                  "264px 264px", "rgba(4, 5, 9, .46)",
-                  "rgba(178, 118, 235, .12)", "rgba(64, 205, 255, .09)",
-                  'data-theme="light"]::before', "rgba(148, 84, 220, .12)",
-                  "html::before, body::after { filter: blur(26px); }")), None)
-        # v2.17.9 亮色主题同构淡彩版：三向辉光提亮 + 粉彩极光启用（原 display:none）+ 噪点/大网格上白底 + --noise-url 双主题共用
-        # （极光/辉光 v2.17.14 起改吃每页 --aura-* 变量，锚点同步为变量版）
-        check("T40o 亮色氛围同构淡彩版(三向辉光/粉彩极光替代display:none/噪点变量共用/大网格/html淡晕提亮)",
-              all(s in _hmgcss for s in ('data-theme="light"] body::after',
-                  "radial-gradient(closest-side at 34% 46%, rgb(var(--aura-b) / .175), transparent)",
-                  "radial-gradient(closest-side at 68% 58%, rgb(var(--aura-c) / .15), transparent)",
-                  "radial-gradient(760px 360px at 20% -8%, rgb(var(--aura-b) / .165), transparent 70%)",
-                  "radial-gradient(920px 440px at 86% -12%, rgb(var(--aura-c) / .14), transparent 70%)",
-                  "rgba(38, 158, 215, .10)", "var(--noise-url)")), None)
+        check("T40m 双主题画布和静态细网格",
+              re.search(r"\b(?:html|body)\s*\{[^}]*background(?:-color)?:\s*var\(--canvas\)", _hmgcss)
+              and re.search(r"body::before\s*\{[^}]*var\(--glass-grid\)", _hmgcss)
+              and not re.search(r"body::before\s*\{[^}]*animation\s*:", _hmgcss)
+              and all(s not in _hmgcss for s in ("ambientDrift", "auroraDrift", "feTurbulence", "--noise-url")),
+              None)
         # v2.17.10 弹窗动作行右下角：.modal-actions 上收共享 hmg.css + justify-content:flex-end（.right 范式不受影响）
         check("T40p 弹窗动作行右下角(.modal-actions 单源上收共享css/flex-end右对齐/页面级复制移除)",
               '.modal-actions { display: flex; gap: 8px; margin-top: 16px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }' in _hmgcss
@@ -2542,14 +2530,8 @@ def main():
               and ".hmg-brand .brand-txt" in _hmgcss and ".hmg-brand .ver {" in _hmgcss
               and all(s in _pages40["model"].text for s in ("function pqRefreshNow", 'class="pq-refresh"',
                   "platform: b.platform, enabled: !!b.enabled", ".pq-refresh.spin")), None)
-        # v2.17.12 双主题色板定稿（工作单 §16.3/§16.4）：亮色 surface-2 塌陷单值修复 + 全梯/hairline/阴影加深 + 双主题 ink 提色；
-        # 原生 select 自绘箭头收编设计系统；危险钮 hover 显险工具类；ink-tertiary 使用面约束落 rsn-neutral
-        check("T40r 色板定稿(亮surface阶梯+hairline+阴影/暗ink提色/select自绘/danger-hover/rsn-neutral约束)",
-              all(s in _hmgcss for s in ("--surface-2: #f2f4f8;", "--surface-3: #eaedf3;", "--surface-4: #e1e5ec;",
-                  "--hairline: #dcdfe8;", "--hairline-strong: #c6ccd8;", "--hairline-tertiary: #adb5c3;",
-                  "--ink-subtle: #5a5f6a;", "--ink-tertiary: #666b79;", "rgba(22, 23, 27, .06), 0 4px 16px -8px rgba(94, 106, 210, .16)",
-                  "--ink-subtle: #9ea4bb;", "--ink-tertiary: #828aa2;",
-                  "select.inp {\n  appearance: none;", ".btn-ghost.danger-hover:hover", ".btn svg { width: 14px"))
+        check("T40r 表单与操作提示可辨(select自绘/danger-hover/rsn-neutral约束)",
+              all(s in _hmgcss for s in ("select.inp {\n  appearance: none;", ".btn-ghost.danger-hover:hover"))
               and "appearance: auto" not in _hmgcss
               # v2.17.30：调用记录改为表格后，展开链路的行底色是 surface-2，原因 chip 改用 surface-1 底
               # （否则 chip 与链路底同色 = 看不见）；文字仍守 §16.4 用 ink-subtle，不得降到 tertiary。
@@ -2575,18 +2557,18 @@ def main():
               and ".pool-actions { padding-top: 8px; border-top: 1px dashed var(--hairline); }" in _pages40["pools"].text
               and "color: var(--ink-subtle); border-left: 2px solid var(--hairline-strong); padding: 2px 0 2px 10px;" in _pages40["pools"].text
               and all(s in _hmgjs for s in (
-                  '<button class="btn btn-ghost" id="hmg-burger" aria-label="菜单" title="菜单">',
+                  'id="hmg-burger" aria-label="菜单"',
                   "let h = String(s == null ? \"\" : s).length;",
                   "bolt: '<svg", "shield: '<svg", "trash: '<svg", "refresh: '<svg", "unlock: '<svg", "search: '<svg",
                   "function hmgInjectIcons", "injectIcons: hmgInjectIcons"))
               and 'data-icon="refresh"' in _pages40["plugins"].text
-              and 'data-icon="trash"' in _pages40["keys"].text, None)
+              and "${HMG_ICONS.trash} 删除专属池" in _pages40["keys"].text, None)
         # v2.17.13 「系统在运转」三件套（§16.7 落地）+ 命中区扩大：liveFlash 变化闪现（变了才闪）、
-        # logs 吞吐 sparkline（48 采样环形缓冲）、i-tip/pq-refresh/grp-x 透明外扩（v2.17.14 起舷光断言归 T40u）
+        # logs 吞吐 sparkline（48 采样环形缓冲）、i-tip/pq-refresh/grp-x 透明外扩
         check("T40t 系统活着三件套+命中区(liveFlash/sparkline环形缓冲/命中区外扩)",
               all(t in _hmgcss for t in (
                   ".live-chg { animation: liveFlash .8s var(--ease-out); }",
-                  "@keyframes liveFlash { 0% { color: var(--acc-ink); text-shadow: 0 0 14px var(--acc-tint); }",
+                  "@keyframes liveFlash",
                   ".grp-x::before", ".grp-x { position: relative; }"))
               and all(t in _hmgjs for t in ("function hmgLiveTxt", "liveTxt: hmgLiveTxt", "void el.offsetWidth;"))
               and all(t in _pages40["stats"].text for t in (
@@ -2603,25 +2585,12 @@ def main():
               and all(t in _pages40["pools"].text for t in (
                   ".i-tip { position: relative;", ".i-tip::before { content: \"\"; position: absolute; inset: -5px;"))
               and ".pq-refresh::before" in _pages40["model"].text, None)
-        # v2.17.15 美化问题清单（第 20 轮评审）落地：P0 双主题中性阶降彩度/冷调纸面/canvas↔s1 ΔL*≥6、
-        # P1 彩色只留计费轴（badge-one 紫/badge-idle 琥珀；embedding/rerank 回中性；思考映射描边式；JSON/智能超时降 tag）、
-        # 删除钮安静化（danger-hover×2，btn-danger 本页清零）、供应商卡 3px 身份色条 + 头像 26px、
-        # P2 ep-id 弱化/把手降档/m-tags 窄屏独立行横向滚/a·link 文字安全色 acc-ink/暗 tertiary 4.66 亮 warn-ink 4.66
-        check("T40v 第20轮色板与语义(双主题新梯/badge-one·idle/描边式/tag/删除钮安静化/hue色条/头像26/m-tags/acc-ink/把手/id弱化)",
+        check("T40v 模型卡语义(计费标记/技术标签/身份色/可滚动标签/危险操作)",
               all(t in _hmgcss for t in (
-                  "--canvas: #131418;", "--surface-1: #1f212b;", "--surface-2: #262834;",
-                  "--surface-3: #2d303c;", "--surface-4: #353845;",
-                  "--hairline: #30333f;", "--hairline-strong: #404451;", "--hairline-tertiary: #4f5362;",
-                  "--canvas: #eef0f4;", "--surface-1: #ffffff;", "--surface-2: #f2f4f8;",
-                  "--surface-3: #eaedf3;", "--surface-4: #e1e5ec;",
-                  "--warn-ink: #8a5009;", "--hue1: #bb9bff;", "--hue1: #653abd;", "--hue6: #7a500c;",
-                  "--hue6-t: rgba(232, 163, 61, .12);", "--side-bg: rgba(19, 20, 24, .38);",
                   ".badge-one { background: var(--hue1-t); color: var(--hue1); }",
                   ".badge-idle { background: var(--hue6-t); color: var(--hue6); }",
-                  ".badge-line { background: transparent; color: var(--acc-ink); border: 1px solid rgba(94, 106, 210, .45); }",
-                  ".hmg-av-sm { width: 26px; height: 26px; border-radius: 7px; font-size: 13px; }",
+                  ".badge-line {",
                   "a { color: var(--acc-ink);", ".link { color: var(--acc-ink);"))
-              and "--canvas: #161823;" not in _hmgcss and "--canvas: #ffffff;" not in _hmgcss
               and all(t in _pages40["model"].text for t in (
                   'class="badge badge-one" title="一次性额度：用完即止"',
                   'class="badge badge-idle" title="5h 滚动限额窗口"',
@@ -2639,8 +2608,8 @@ def main():
               and "btn btn-danger" not in _pages40["model"].text, None)
         # v2.17.18 手机版体检：stats 整页横滚真凶 = grid 1fr 的 auto 最小值被卡内 nowrap 文本内在宽度顶爆轨道
         # （实测 406.083px 轨道 > 366 容器 → 整页 418/390 可横晃）；全部 auto-fill 网格 min(…,100%) 加固 +
-        # 移动端模板 minmax(0,1fr)；抽屉 top 0→52px（品牌/版本块曾被顶栏整块盖住）
-        check("T40w 手机版体检(grid min加固×6/移动端minmax(0,1fr)×3/抽屉top52/keys加固)",
+        # 移动端模板 minmax(0,1fr)，抽屉避开顶栏，主控件留出触控尺寸。
+        check("T40w 手机版布局(grid轨道最小值/单列网格/抽屉状态/44px触控目标)",
               all(t in _pages40["stats"].text for t in (
                   "repeat(auto-fill, minmax(min(290px, 100%), 1fr))",
                   "{ grid-template-columns: minmax(0, 1fr); }"))
@@ -2648,48 +2617,13 @@ def main():
               and all(t in _hmgcss for t in (
                   "repeat(auto-fill, minmax(min(280px, 100%), 1fr))",
                   "repeat(auto-fill, minmax(min(240px, 100%), 1fr))",
-                  "  .grid, .grid-tight { grid-template-columns: minmax(0, 1fr); }",
-                  "#hmg-sidebar { width: 280px; top: 52px; transform: translateX(-103%); box-shadow: var(--shadow-pop); }"))
+                  "  .grid, .grid-tight, .frm-row, .frm-row3 { grid-template-columns: minmax(0, 1fr); }"))
+              and re.search(r"#hmg-sidebar\s*\{[^}]*\btop:\s*(?:[1-9]\d*px|var\(--[^)]+\))", _hmgcss)
+              and re.search(r"\bmin-height:\s*44px\b", _hmgcss)
+              and all(s in _hmgjs for s in ('aria-controls="hmg-sidebar"', 'aria-expanded="false"',
+                                            'setAttribute("aria-expanded"'))
               and "repeat(auto-fit, minmax(min(230px, 100%), 1fr))" in _pages40["keys"].text
               and "  .key-grid { grid-template-columns: minmax(0, 1fr); }" in _pages40["keys"].text, None)
-        # v2.17.14 背景每页身份色（背景单一反馈落地）：六页六组 --aura-* 三元组（body[data-page] 覆盖）+
-        # 舷光/顶辉光/极光团/斜光轴全吃变量（alpha 全局统一：暗 .15/.12/.10、亮 .075/.06/.07）+
-        # 网格提亮（暗 .05/.028、亮 .032/.016）+ 暗角加深 .46 + 底角辉光提亮；html::before 不吃 body 变量（不向上继承）
-        check("T40u 背景每页身份色(六页aura表/舷光辉光极光斜轴吃变量/双主题alpha/网格提亮/暗角/底角/旧值清零)",
-              all(t in _hmgcss for t in (
-                  'body { --aura-a: 130 143 255; --aura-b: 94 106 210; --aura-c: 76 159 254; }',
-                  'body[data-page="pools"]   { --aura-a: 167 139 250; --aura-b: 148 84 220; --aura-c: 94 106 210; }',
-                  'body[data-page="stats"]   { --aura-a: 64 205 255;  --aura-b: 56 152 255; --aura-c: 45 212 191; }',
-                  'body[data-page="logs"]    { --aura-a: 96 165 250;  --aura-b: 99 102 241; --aura-c: 34 211 238; }',
-                  'body[data-page="keys"]    { --aura-a: 192 132 252; --aura-b: 167 139 250; --aura-c: 94 106 210; }',
-                  'body[data-page="plugins"] { --aura-a: 41 195 176;  --aura-b: 59 189 235; --aura-c: 48 194 141; }',
-                  "linear-gradient(115deg, transparent 42%, rgb(var(--aura-a) / .05) 50%, transparent 61%)",
-                  "linear-gradient(115deg, transparent 42%, rgb(var(--aura-a) / .09) 50%, transparent 61%)",
-                  "radial-gradient(1240px 400px at 50% -12%, rgb(var(--aura-a) / .15), transparent 70%)",
-                  "radial-gradient(1240px 400px at 50% -12%, rgb(var(--aura-a) / .21), transparent 70%)",
-                  "radial-gradient(760px 360px at 20% -8%, rgb(var(--aura-b) / .12), transparent 70%)",
-                  "radial-gradient(920px 500px at 86% -14%, rgb(var(--aura-c) / .09), transparent 70%)",
-                  "radial-gradient(closest-side at 34% 46%, rgb(var(--aura-b) / .11), transparent)",
-                  "top: -240px; left: 4%; width: 780px; height: 560px",
-                  "radial-gradient(closest-side at 34% 46%, rgb(var(--aura-b) / .175), transparent)",
-                  "rgba(4, 5, 9, .46) 100%)",
-                  "linear-gradient(rgba(255, 255, 255, .05) 1px, transparent 1px)",
-                  "linear-gradient(rgba(255, 255, 255, .028) 1px, transparent 1px)",
-                  "linear-gradient(rgba(94, 106, 210, .055) 1px, transparent 1px)",
-                  "linear-gradient(rgba(94, 106, 210, .028) 1px, transparent 1px)",
-                  ":root[data-theme=\"light\"] body { --aura-a: 180 188 255; --aura-b: 158 166 228; --aura-c: 148 197 254; }",
-                  ':root[data-theme="light"] body[data-page="stats"]   { --aura-a: 140 225 255; --aura-b: 136 193 255; --aura-c: 129 229 217; }',
-                  # v2.17.28：侧栏色场垫底后，暗/亮两处 body::before 各多两层，
-                  # background-size 同步从 10 项变 12 项（层数与尺寸必须一一对齐）。
-                  "background-size: auto, auto, auto, 180px 180px, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;",
-                  "background-size: auto, auto, 180px 180px, auto, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;",
-                  "rgba(178, 118, 235, .12)", "rgba(64, 205, 255, .09)",
-                  "rgba(148, 84, 220, .12)", "rgba(38, 158, 215, .10)"))
-              and "rgba(130, 143, 255, .12)" not in _hmgcss
-              and "background-size: auto, 180px 180px, auto, auto, auto, 44px 44px" not in _hmgcss
-              # 旧的 10 项 background-size 必须清零（色场加层后不再允许残留旧尺寸表）
-              and "background-size: auto, 180px 180px, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;" not in _hmgcss
-              and "background-size: 180px 180px, auto, auto, auto, auto, auto, 44px 44px, 44px 44px, 264px 264px, 264px 264px;" not in _hmgcss, None)
         # v2.17.8 拖拽丝滑化：FLIP 换位滑移（hmg.js 共享助手）+ rAF 合帧 + 异步变淡保拖影 + Firefox setData + 落点仅在保存失败时重渲
         check("T40n 拖拽丝滑化(FLIP助手flipMove/四拖拽面接线/rAF合帧/异步变淡/setData/失败才重渲/.dragging标记)",
               all(s in _hmgjs for s in ("function hmgFlipMove", "flipMove: hmgFlipMove", "prefers-reduced-motion: reduce"))
@@ -2831,171 +2765,57 @@ def main():
               and all("grpSave(d, 'settings')" in src or 'grpSave(d, "settings")' in src
                       for src in _grp43.values()), None)
 
-        # v2.17.28 毛玻璃材质：把「材质真的透」钉成回归锚点。
-        # 上一轮只修有可复核数字的债，视觉差异接近零，用户看不见变化；
-        # 本轮把侧栏/顶栏/弹窗遮罩/下拉菜单/抽屉遮罩统一到真玻璃材质，
-        # 并保留 prefers-reduced-transparency 的实心降级分支（无障碍不可省）。
-        check("T44a 毛玻璃材质(真透alpha/色场垫底/遮罩磨砂/减透明降级/菜单实测撤回)",
-              all(t in _hmgcss for t in (
-                  "--side-bg: rgba(19, 20, 24, .38);", "--topbar-bg: rgba(19, 21, 30, .42);",
-                  "--glass-sat: 1.65;", "--overlay-glass: rgba(5, 6, 12, .34);",
-                  "--side-bg: rgba(255, 255, 255, .42);", "--topbar-bg: rgba(255, 255, 255, .46);",
-                  "--overlay-glass: rgba(22, 23, 27, .18);"))
-              and "blur(26px) saturate(var(--glass-sat))" in _hmgcss
-              and "blur(20px) saturate(var(--glass-sat))" in _hmgcss
-              and "blur(16px) saturate(1.45)" in _hmgcss
-              and "blur(14px) saturate(1.35)" in _hmgcss
-              # 玻璃要有东西可糊：侧栏背后垫色场，两团错位叠出明暗差
-              and "radial-gradient(150px 230px at 4% 24%" in _hmgcss
-              and "radial-gradient(300px 120% at -2% 44%" in _hmgcss
-              # 镜面边缘补厚度
-              and "--glass-rim:" in _hmgcss and "--glass-rim-x:" in _hmgcss
-              # 无障碍降级分支必须还在：减透明 → 实心 + 关掉 backdrop-filter
-              and "@media (prefers-reduced-transparency: reduce)" in _hmgcss
-              and "backdrop-filter: none" in _hmgcss
-              # 下拉菜单必须保持实心：实测最坏底色下 err-ink 对比度掉到 1.88，玻璃化不可行
-              and "background: var(--surface-3); border: 1px solid var(--hairline-strong);" in _hmgcss
-              and "--menu-bg" not in _hmgcss, None)
-
-        # v2.17.28 实像素复核修掉的对比度债（§25.4）。
-        # 上一轮用 DOM 推断（取第一个不透明祖先当底色），对「彩色文字压在半透明色块上」
-        # 会按白底算，系统性漏报 8 条；改用截图实像素复核后逐条压暗到位。
-        check("T44b 实像素对比度修正(亮色hue2/3/5/7 + ok-ink)",
-              all(t in _hmgcss for t in (
-                  "--hue2: #1e6cd0;", "--hue3: #0b7992;", "--hue5: #257c3d;", "--hue7: #ae4780;",
-                  "--ok-ink: #16762e;"))
-              # v2.17.29：.ver 已由 ink-subtle 提为 ink-muted（光学高光抬高底色后 4.34 破 AA），
-              # 该项断言移到 T44d；此处只保留「不得退回 tertiary」这条底线。
-              and "min-width: 0; font-size: 10.5px; color: var(--ink-tertiary);" not in _hmgcss
-              # 旧值必须清零，防止改回来
-              and "--hue2: #1f6fd6;" not in _hmgcss and "--hue3: #0c7f9a;" not in _hmgcss
-              and "--hue5: #26803f;" not in _hmgcss and "--hue7: #b8508a;" not in _hmgcss
-              and "--ok-ink: #177c31;" not in _hmgcss, None)
-
-        # v2.17.29 光学玻璃带来的对比度修正（像素级 A/B 差分实测）：
-        # 加镜面高光层后侧栏左上角底色被抬高，.ver（10.5px 最小字号）在 ink-subtle 上
-        # 实测 4.34:1 —— 差 0.16 破 AA。提到 ink-muted（同色系只提明度，层级感不变）。
-        # 另修 §16.4 违规两处：side-ic 与侧栏「主题」文字压在半透明玻璃上却用 ink-tertiary。
-        check("T44d 光学玻璃对比度修正(.ver提ink-muted/side-ic与主题字改ink-subtle)",
-              "min-width: 0; font-size: 10.5px; color: var(--ink-muted);" in _hmgcss
-              and ".side-ic { display: inline-flex; color: var(--ink-subtle); flex: none; }" in _hmgcss
-              and 'font-size:12px;color:var(--ink-subtle);letter-spacing:.01em">主题</span>' in _hmgjs
-              # 旧写法必须清零
-              and "min-width: 0; font-size: 10.5px; color: var(--ink-subtle);" not in _hmgcss
-              and ".side-ic { display: inline-flex; color: var(--ink-tertiary); flex: none; }" not in _hmgcss
-              and 'color:var(--ink-tertiary);letter-spacing:.01em">主题</span>' not in _hmgjs, None)
-
-        # v2.17.29 光学玻璃：把「毛玻璃」从半透明膜升级成有折射结构的实体。
-        # 参考实现 = designbookmark.com/motion 的 glass-lens（lens.css）：
-        # 四层光学结构 ①镜面高光 ②边缘折射暗带 ③边缘亮边rim ④色散彩边，
-        # 外加 ticket.css 的指针跟随高光（--gx/--gy 驱动）。
-        # 上一轮只做了「透 + 色场」，缺这四层，所以看着像半透明塑料板。
-        check("T44c 光学玻璃四层(高光/折射暗带/亮边rim/色散彩边/指针跟随光斑)",
-              # 四个光学层令牌必须存在（暗色 + 亮色两套）
-              all(t in _hmgcss for t in (
-                  "--glass-spec-a:", "--glass-spec-b:", "--glass-refract-a:",
-                  "--glass-rim-hi:", "--glass-rim-lo:",
-                  "--glass-fringe:", "--glass-fringe-2:", "--glass-sheen-a:"))
-              # ① 镜面高光：两处（侧栏 / 遮罩）都用 radial-gradient 打窗光
-              and "radial-gradient(135% 58% at 10% -8%" in _hmgcss
-              and "radial-gradient(90% 60% at 22% -12%" in _hmgcss
-              # ② 边缘折射暗带
-              and "linear-gradient(to right, transparent 86%, rgba(0, 0, 0, var(--glass-refract-a)))" in _hmgcss
-              # ④ 色散彩边：上缘冷 / 右缘暖两条
-              and "linear-gradient(to bottom, var(--glass-fringe) 0, transparent 2px)" in _hmgcss
-              and "linear-gradient(to left, var(--glass-fringe-2) 0, transparent 2px)" in _hmgcss
-              # 指针跟随光斑层（纯 CSS 层 + screen 混合，对齐参考站 ticket.css）
-              and ".hmg-sheen {" in _hmgcss
-              and "radial-gradient(240px circle at var(--gx, 50%) var(--gy, 50%)" in _hmgcss
-              and "mix-blend-mode: screen;" in _hmgcss
-              # 触屏/减透明下不渲染光斑层
-              and "@media (hover: none), (pointer: coarse) { .hmg-sheen { display: none; } }" in _hmgcss
-              # JS 侧：指针坐标走 CSS 变量、rAF 节流、减动效不跟随
-              and all(t in _hmgjs for t in (
-                  'root.style.setProperty("--gx"', 'root.style.setProperty("--gy"',
-                  "requestAnimationFrame(apply)", "prefers-reduced-motion: reduce",
-                  "(hover: hover) and (pointer: fine)"))
-              # 弹窗遮罩同样挂光斑层（桌面最明显的一处玻璃时刻）
-              and ".mask > .hmg-sheen { z-index: 0; }" in _hmgcss
-              and ".mask > .modal { z-index: 1; }" in _hmgcss
-              # 减透明降级分支必须保留
-              and "@media (prefers-reduced-transparency: reduce)" in _hmgcss, None)
-
-        # v2.17.29 修 bug：指针跟随光斑层「从来没亮过」。
-        # 时序坑：hmg.js 在 </body> 前同步执行完，指针 IIFE 里的 refreshSheens()
-        # 在空 DOM 上把缓存刷成了空数组；侧栏/顶栏的 .hmg-sheen 是之后由
-        # hmgRenderShell() 注入的（model.html: hmg.js 先执行，renderShell 后调用），
-        # 于是这两个节点永远拿不到 .on → 光斑层 opacity 恒为 0。
-        # 弹窗遮罩因为 hmgOpenModal() 里补调了一次 refreshSheens() 才幸免——
-        # 这正是「只有一半生效」的来源，肉眼很难归因。
-        # 实测修复前：桌面侧栏 sheen.on = 0 / opacity 0；修复后 = 2 / opacity 1。
-        _rs_i = _hmgjs.index("function hmgRenderShell() {")
-        _rs = _hmgjs[_rs_i:_hmgjs.index("\n}\n", _rs_i)]
-        check("T44e 指针光斑层登记时序(renderShell 注入后必须刷新缓存)",
-              # 壳注入完必须再刷一次缓存，否则侧栏/顶栏光斑永远不亮
-              "if (window.hmgRefreshSheens) window.hmgRefreshSheens();" in _rs
-              # 两处调用都要在：弹窗遮罩（动态插入）+ 壳（静态注入）
-              and _hmgjs.count("if (window.hmgRefreshSheens) window.hmgRefreshSheens();") >= 2
-              # 壳内确实注入了光斑层节点
-              and 'class="hmg-sheen"' in _rs
-              # on/off 开关契约：默认 opacity 0，靠 .on 点亮（差分取证靠这个开关做隔离）
-              and ".hmg-sheen.on { opacity: 1; }" in _hmgcss
-              and "position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0;" in _hmgcss,
+        check("T44a 桌面侧栏轻微模糊，手机与减透明模式关闭侧栏滤镜",
+              re.search(r"@media \(min-width: 768px\)\s*\{\s*#hmg-sidebar\s*\{[^}]*backdrop-filter: blur\(8px\)", _hmgcss)
+              and re.search(r"@media \(prefers-reduced-transparency: reduce\)\s*\{\s*#hmg-sidebar\s*\{"
+                            r"[^}]*background: var\(--surface-1\)[^}]*backdrop-filter: none", _hmgcss)
+              and re.search(r"#hmg-sidebar\s*\{[^}]*top: var\(--bar-height\)[^}]*background: var\(--surface-1\)", _hmgcss)
+              and re.search(r"@media \(max-width: 767px\), \(pointer: coarse\)\s*\{\s*#hmg-sidebar\s*\{"
+                            r"[^}]*backdrop-filter: none", _hmgcss)
+              and "background: var(--surface-3); border: 1px solid var(--hairline-strong);" in _hmgcss,
               None)
 
-        # ── v2.17.30 卡片玻璃 + 亮色侧栏黑边修正 ──
-        # 用户反馈：① 供应商卡/模型池卡「还是单独的」（各自一块实心板），
-        #          要毛玻璃、隐隐约约能看到后面；② 白天主题侧边栏有黑色阴影，不好看。
-        _model_html = open(os.path.join(REPO, "static", "hmg-admin", "model.html"), encoding="utf-8").read()
-        _stats_html = open(os.path.join(REPO, "static", "hmg-admin", "stats.html"), encoding="utf-8").read()
-        _plugins_html = open(os.path.join(REPO, "static", "hmg-admin", "plugins.html"), encoding="utf-8").read()
-        _logs_html = open(os.path.join(REPO, "static", "hmg-admin", "logs.html"), encoding="utf-8").read()
-        check("T44f 卡片玻璃化(容器卡带模糊/密集卡小半径/令牌单源/减透明降级)",
-              # 令牌单源（暗色 + 亮色两套）
-              _hmgcss.count("--card-glass:") == 2
-              and _hmgcss.count("--card-glass-hover:") == 2
-              and _hmgcss.count("--card-glass-blur:") == 2
-              and _hmgcss.count("--card-glass-sat:") == 2
-              and _hmgcss.count("--card-glass-blur-dense:") == 2
-              # 容器卡（.card）必须带 backdrop-filter
-              and "background: var(--card-glass); border: 1px solid var(--hairline); border-radius: var(--r-lg);" in _hmgcss
-              and "backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));" in _hmgcss
-              # 页面私有三族引用同一套令牌（不各自写死数值）
-              and "background: var(--card-glass);" in _stats_html
-              and "backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));" in _stats_html
-              and "background: var(--card-glass);" in _plugins_html
-              and "backdrop-filter: blur(var(--card-glass-blur)) saturate(var(--card-glass-sat));" in _plugins_html
-              # 密集区用更小半径（v2.17.30：调用记录页改为表格后，密集令牌由 KPI 条 + 表容器使用）
-              and "backdrop-filter: blur(var(--card-glass-blur-dense)) saturate(var(--card-glass-sat));" in _logs_html
-              # hover 走玻璃态而不是实心 surface-2
-              and "background: var(--card-glass-hover); border-color: var(--hairline-strong);" in _hmgcss
-              # 减透明降级：卡片回到实心 surface-1 且关闭模糊
-              and ".card, .stat-card, .pc-card {\n    background: var(--surface-1);" in _hmgcss
-              # 旧实心写法必须清零
-              and "background: var(--surface-1); border: 1px solid var(--hairline); border-radius: var(--r-lg);" not in _hmgcss
-              and "background: var(--surface-1); border: 1px solid var(--hairline); border-radius: 12px; padding: 16px; position: relative;" not in _stats_html
-              and "background: var(--surface-1); border: 1px solid var(--hairline); border-radius: 12px; padding: 16px;\n  display: flex;" not in _plugins_html
-              and "background: var(--surface-1); border: 1px solid var(--hairline); border-radius: 12px; padding: 12px 16px; margin-bottom: 10px;" not in _logs_html,
+        # 浅色渐层底上的头像和关键状态保持可读。
+        check("T44b 浅色渐层的身份色及状态文字色阶",
+              all(t in _hmgcss for t in (
+                  "--hue2: #155fb9;", "--hue3: #096c85;", "--hue4: #0c705c;",
+                  "--hue5: #216f38;", "--hue7: #9b386d;",
+                  "--ok-ink: #11652a;", "--err-ink: #a52a30;")), None)
+
+        check("T44c 卡片局部高光只跟随桌面鼠标",
+              all(t in _hmgjs for t in ("function hmgTrackCardLight", "hmgTrackCardLight(main);",
+                  "(min-width: 768px) and (hover: hover) and (pointer: fine)",
+                  '(prefers-reduced-motion: reduce)', '(prefers-reduced-transparency: reduce)',
+                  'event.pointerType !== "mouse"', "requestAnimationFrame(paint)", "spot.remove()"))
+              and re.search(r"\.hmg-card-light\s*\{[^}]*pointer-events:\s*none", _hmgcss)
+              and all(t not in _hmgjs for t in ("hmgRefreshSheens", "hmg-sheen")),
               None)
 
-        _sb_i = _hmgcss.index("#hmg-sidebar {")
-        _sb = _hmgcss[_sb_i:_hmgcss.index("\n}", _sb_i)]
-        # 只看 box-shadow 声明行：background 里的 rgba(0,0,0,var(--glass-refract-a))
-        # 是有意保留的「折射暗带」（亮色已降到 .13），它承担玻璃厚度感，不是那条脏黑投影
-        _sb_shadow = " ".join(ln for ln in _sb.splitlines() if "box-shadow" in ln)
-        check("T44g 亮色侧栏黑边修正(edge-dark转淡/外投影令牌化/model-id提色阶)",
-              # 亮色右缘暗线从「近黑 .13」改为「更淡更偏冷的灰 .07」
-              ("--glass-edge-dark: rgba(58, 62, 78, .07);" in _hmgcss)
-              and "--glass-edge-dark: rgba(22, 23, 27, .13);" not in _hmgcss
-              # 侧栏外投影令牌化（暗色黑 / 亮色靭）；#hmg-sidebar 的 box-shadow 必须走令牌，
-              # 且不能残留任何写死的 rgba(0,0,0) 黑投影（暗色令牌值本身允许黑）
-              and _hmgcss.count("--glass-sidebar-shadow:") == 2
-              and "var(--glass-sidebar-shadow);" in _sb_shadow
-              and "rgba(0, 0, 0" not in _sb_shadow
-              and "rgba(0,0,0" not in _sb_shadow
-              # .model-id 提一档：卡片变半透明后 tertiary 压在玻璃上实测 4.30 破 AA，且违反 §16.4
-              and ".model-row .model-id { font-weight: 400; font-size: 12px; color: var(--ink-subtle);" in _model_html
-              and ".model-row .model-id { font-weight: 400; font-size: 12px; color: var(--ink-tertiary);" not in _model_html,
+        check("T44d 侧栏版本与导航文字使用可读的正文色阶",
+              re.search(r"\.hmg-brand \.ver\s*\{[^}]*color: var\(--ink-muted\)", _hmgcss)
+              and re.search(r"\.nav-item\s*\{[^}]*color: var\(--ink-subtle\)", _hmgcss),
+              None)
+
+        _model_html = _pages40["model"].text
+        _logs_html = _pages40["logs"].text
+        check("T44f 双主题卡片共享半透明磨砂和实底降级",
+              all(t in _hmgcss for t in ("--card-glass: var(--surface-1);", "--glass-opacity: 1;",
+                  "--card-glass: transparent;", "background-image: var(--glass-sheen);",
+                  ".card, .stat-card, .pc-card, .hmg-glass"))
+              and re.search(r"@supports\s*\(\(backdrop-filter: blur\(1px\)\).*?"
+                            r"backdrop-filter: blur\(var\(--glass-blur\)\);", _hmgcss, re.S)
+              and re.search(r"@media \(max-width: 767px\), \(pointer: coarse\)\s*\{[^}]*--glass-blur:", _hmgcss)
+              and re.search(r"@media \(prefers-reduced-transparency: reduce\)\s*\{\s*:root\s*"
+                            r"\{[^}]*--glass-opacity: 1;[^}]*\}[^}]*backdrop-filter: none", _hmgcss)
+              and all("backdrop-filter:" not in _pages40[page].text and
+                      "background-image: var(--glass-sheen);" in _pages40[page].text
+                      for page in ("stats", "logs", "plugins"))
+              and 'class="kpi-row hmg-glass" id="log-kpi"' in _logs_html
+              and re.search(r"\.log-tbl-wrap\s*\{[^}]*background: var\(--surface-1\)", _logs_html),
+              None)
+
+        check("T44g 模型 ID 保留可读的文字色阶",
+              re.search(r"\.model-row \.model-id\s*\{[^}]*color: var\(--ink-subtle\)", _model_html),
               None)
 
         # v2.17.30 身份色块垫实心底：
@@ -3164,7 +2984,7 @@ def main():
               and (re.search(r"@media \(max-width: 760px\)[\s\S]*?table\.ltbl \{ min-width: 0; \}", _hf_html))
               # ④ 横滑提示：默认不显示，只在手机断点显示；两面板都要有这行元素
               and ('.log-hint { display: none;' in _logs_html)
-              and ('.log-hint { display: block; }' in _logs_html)
+              and re.search(r"\.log-hint\s*\{[^}]*display: block;", _logs_html)
               and ('<p class="log-hint">' in _logs_html)
               and ('.log-hint { display: none;' in _hf_html)
               and ('.log-hint { display: block; }' in _hf_html)
@@ -3195,21 +3015,13 @@ def main():
                                 encoding="utf-8").read()
                            for _pg in ("model", "pools", "stats", "logs", "keys", "plugins")]
         _pools_html = _six_pages_html[1]
-        check("T46 六页风格统一+切页去刷新感(页头等高/按钮同档/无整块淡入/二次不播入场/条目同语言/nav预取)",
-              # ① 页头单行化：标题不缩、副标题单行省略（title 保全量）、工具栏不换行
-              ('.page-head { display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; margin-bottom: 18px; }' in _hmgcss)
-              and ('.page-head h1 { font-size: 20px; letter-spacing: -.3px; flex: none; white-space: nowrap; }' in _hmgcss)
-              and re.search(r"\.page-head \.sub \{[^}]*text-overflow: ellipsis;[^}]*\}", _hmgcss)
-              and ('.page-head .sp { flex: 1 1 auto; min-width: 12px; }' in _hmgcss)
-              # ② 工具栏控件统一 27px 紧凑档（§14 基线：跨页按钮 27px 是 .btn-sm 刻意档，非漂移）
-              and ('.page-head .toolbar .btn { height: 27px; padding: 0 11px; font-size: 13px; border-radius: var(--r-sm); }' in _hmgcss)
-              and ('.page-head .toolbar .seg { padding: 2px; }' in _hmgcss)
-              and ('.page-head .toolbar .seg button { min-height: 21px; padding: 0 11px; font-size: 13px; }' in _hmgcss)
-              and re.search(r"\.page-head \.toolbar \.inp \{[^}]*min-height: 27px;[^}]*\}", _hmgcss)
-              # ③ 主区不再整块淡入：切页瞬间内容即实体，颜色不跳
-              and ('.hmg-main { margin-left: 0; padding: 28px 32px 56px 244px; }' in _hmgcss)
-              and (re.search(r"\.hmg-main \{[^}]*animation:\s*hmgIn", _hmgcss) is None)
-              and ('.hmg-main, .stagger > *' not in _hmgcss)
+        check("T46 六页共享页头和导航体验(宽窄布局/无整块淡入/二次不播入场/条目样式/导航预取)",
+              # 宽屏工具栏与标题并排，窄屏按阅读顺序堆叠。
+              'grid-template-areas: "title actions" "description actions";' in _hmgcss
+              and 'grid-template-areas: "title" "description" "actions";' in _hmgcss
+              and re.search(r"\.page-head \.sub\s*\{[^}]*text-overflow: ellipsis", _hmgcss)
+              and re.search(r"\.page-head \.toolbar \.btn, \.page-head \.toolbar \.inp\s*\{[^}]*min-height: 36px", _hmgcss)
+              and re.search(r"\.hmg-main\s*\{[^}]*animation:", _hmgcss) is None
               # ④ 入场参数回归 §7.1 规范（staggered fadeInUp 8px，24ms 间隔，180ms ease-out）
               and ('.stagger > * { animation: hmgIn .18s var(--ease-out) backwards; }' in _hmgcss)
               and ('.fade-in { animation: hmgIn .18s var(--ease-out) both; }' in _hmgcss)
@@ -3222,17 +3034,17 @@ def main():
               and all("sessionStorage.getItem('hmg_panel_seen')" in h for h in _six_pages_html)
               and all("sessionStorage.setItem('hmg_panel_seen','1')" in h for h in _six_pages_html)
               and all('setAttribute(\'data-entrance\',\'off\')' in h for h in _six_pages_html)
-              # ⑥ 副标题单行 + title 保全量（六页一致，防副标题再次撑高页头）
+              # ⑥ 副标题在桌面截断时可查看完整说明。
               and all(h.count('class="sub" title=') == 1 for h in _six_pages_html)
               # ⑦ 池条目表面语言与模型页/插件页对齐（透明底 + 发丝分隔，无 canvas 实底、无整框边框）
               and ('.pool-item + .pool-item { border-top: 1px solid var(--hairline); }' in _pools_html)
               and (re.search(r"\.pool-item \{[^}]*var\(--canvas\)", _pools_html) is None)
               and (re.search(r"\.pool-item \{[^}]*border: 1px solid var\(--hairline\)", _pools_html) is None)
               # ⑧ nav 悬停/聚焦预取目标页（切页网络成本≈0）
-              and ('sb.querySelectorAll(".hmg-nav a.nav-item")' in _hmgjs)
-              and ('l.rel = "prefetch"' in _hmgjs)
-              and ('a.addEventListener("pointerenter", mk, { once: true });' in _hmgjs)
-              and ('a.addEventListener("focus", mk, { once: true });' in _hmgjs)
+              and ('sb.querySelectorAll(".hmg-nav a.nav-item:not([aria-current])")' in _hmgjs)
+              and ('link.rel = "prefetch"' in _hmgjs)
+              and ('a.addEventListener("pointerenter", prefetch, { once: true });' in _hmgjs)
+              and ('a.addEventListener("focus", prefetch, { once: true });' in _hmgjs)
               # ⑨ 旧面板零污染（本轮又动了 pools.html，注释里不得出现新面板标识）
               and ("hmg-admin" not in _hf)
               and ("hmg-admin" not in _idx),

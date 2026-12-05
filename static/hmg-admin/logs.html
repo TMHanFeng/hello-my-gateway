@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>调用记录 · HMG Admin</title>
 <script>
 /* 主题引导：渲染前定 data-theme，防闪白（跟随系统 → localStorage 手动值优先） */
@@ -20,28 +20,41 @@
    聚合数字提到顶部，steps 折叠进「路径」列按需展开。数据源仍是 decision_log（后端零改动）。 */
 
 /* ── 1. 顶部聚合统计条 ── */
-.kpi-row { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); margin-bottom: 12px; }
-.kpi {
-  background: var(--card-glass); border: 1px solid var(--hairline); border-radius: 10px; padding: 9px 12px 10px;
-  box-shadow: var(--edge), var(--shadow-card); min-width: 0;
-  -webkit-backdrop-filter: blur(var(--card-glass-blur-dense)) saturate(var(--card-glass-sat));
-  backdrop-filter: blur(var(--card-glass-blur-dense)) saturate(var(--card-glass-sat));
+.kpi-row {
+  display: grid; gap: 1px; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 16px;
+  background: var(--card-glass); background-image: var(--glass-sheen);
+  border: 1px solid var(--hairline); border-radius: var(--r-lg);
+  overflow: hidden; box-shadow: var(--shadow-card);
 }
-.kpi-k { font-size: 11.5px; color: var(--ink-subtle); letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kpi-v { font-size: 21px; font-weight: 600; letter-spacing: -.2px; font-variant-numeric: tabular-nums; line-height: 1.3; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kpi.ok .kpi-v { color: var(--ok-ink); }
-.kpi.warn .kpi-v { color: var(--warn-ink); }
-.kpi.err .kpi-v { color: var(--err-ink); }
+.kpi {
+  background: var(--kpi-tint, transparent); padding: 10px 14px; min-width: 0; min-height: 76px;
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+.kpi:first-child { --kpi-tint: var(--acc-tint); }
+.kpi.ok { --kpi-tint: var(--ok-tint); --kpi-ink: var(--ok-ink); }
+.kpi.warn { --kpi-tint: var(--warn-tint); --kpi-ink: var(--warn-ink); }
+.kpi.err { --kpi-tint: var(--err-tint); --kpi-ink: var(--err-ink); }
+.kpi-row > .hint { margin: 0; padding: 12px; }
+.kpi-k { font-size: 12px; color: var(--ink-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi-v { font-size: 25px; font-weight: 600; letter-spacing: -.025em; font-variant-numeric: tabular-nums; line-height: 1.2; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--kpi-ink, var(--ink)); }
+@supports (color: color-mix(in srgb, black, white)) {
+  .kpi-v {
+    color: color-mix(in srgb, var(--kpi-ink, var(--ink)) 70%, var(--ink));
+  }
+}
+#log-pool-filter { max-width: min(220px, 27vw); }
 
-/* ── 2. 调用记录表 ──
-   表容器用玻璃（与 §27 全站玻璃化一致），令牌单源在 hmg.css；
-   500 行规模下实测玻璃不比实心慢（见工单 §28.4），故采用玻璃。
-   表头吸顶用不透明 surface-1：半透明表头会让下方内容透出来，读不下去。 */
+/* ── 2. 调用记录表 ── */
 .log-tbl-wrap {
-  border: 1px solid var(--hairline); border-radius: var(--r-lg); box-shadow: var(--edge), var(--shadow-card);
-  background: var(--card-glass);
-  -webkit-backdrop-filter: blur(var(--card-glass-blur-dense)) saturate(var(--card-glass-sat));
-  backdrop-filter: blur(var(--card-glass-blur-dense)) saturate(var(--card-glass-sat));
+  --log-head-bg: var(--surface-2);
+  --log-stripe-bg: var(--surface-1);
+  --log-hover-bg: var(--surface-3);
+  --log-press-bg: var(--surface-4);
+  --log-open-bg: var(--surface-2);
+  border: 1px solid var(--hairline); border-radius: var(--r-lg);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-card);
+  container-type: inline-size;
   /* 横滑必须真的能滑：原来这里用的是「隐藏溢出」，它把表格裁在容器里，
      **手指划不动**（隐藏溢出只禁止用户滚动，仍可被脚本 scrollLeft 改动，
      所以「脚本能滚」不能证明「人能滑」，必须用真触摸事件测）。
@@ -52,15 +65,23 @@
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;   /* 横滑到头不带着页面一起跑 */
 }
+@supports (color: color-mix(in srgb, black, white)) {
+  .log-tbl-wrap {
+    --log-head-bg: color-mix(in srgb, var(--surface-2) 85%, rgb(var(--section-rgb)));
+    --log-stripe-bg: color-mix(in srgb, var(--surface-1) 95%, rgb(var(--section-rgb)));
+    --log-hover-bg: color-mix(in srgb, var(--surface-2) 83%, rgb(var(--section-rgb)));
+    --log-press-bg: color-mix(in srgb, var(--surface-2) 74%, var(--accent));
+    --log-open-bg: color-mix(in srgb, var(--surface-2) 86%, var(--accent));
+  }
+}
 .log-tbl { min-width: 1000px; }
 /* ── 9. 首列吸附（手机横滑时的「时间锚点」） ──
    第 8 条讲的是**纵向**的表头吸顶与横滚互斥；首列吸附是**横向**的，
    与表头的纵向吸顶互不干扰，可以同时成立。
-   吸附列必须用不透明底（--surface-1）：表体行是半透明玻璃，
-   若吸附列也透明，从右边横滑过去的内容会直接透出来叠在时间上。 */
+   吸附列与同行使用同一不透明底，横滑时不会叠出其他列的文字。 */
 .log-tbl thead th:first-child,
 .log-tbl tbody td:first-child { position: sticky; left: 0; background: var(--surface-1); }
-.log-tbl thead th:first-child { z-index: 3; }                    /* 高于普通表头(2)与吸附行(1) */
+.log-tbl thead th:first-child { z-index: 3; background: var(--log-head-bg); }  /* 高于普通表头(2)与吸附行(1) */
 .log-tbl tbody td:first-child { z-index: 1; box-shadow: 1px 0 0 var(--hairline); }
 /* ── 8. 表头（手机版「标题压行」的坑，写在这里防止被改回去） ──
    表容器自身是滚动容器（overflow-x:auto + 表格 min-width:1000px，手机必须横滚），
@@ -71,11 +92,17 @@
    结论：横向可滚的表 + 视口吸顶表头在技术上互斥——要么表头随表一起滚，
    要么整张表改成「面板内滚动」的新交互。故此处偏移恒为 0：
    表头随表格滚动，不与数据行争位。 */
-.log-tbl thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-1); }
+.log-tbl thead th { position: sticky; top: 0; z-index: 2; background: var(--log-head-bg); }
 .log-tbl tbody td { padding: 7px 12px; }
-.log-tbl tbody tr.log-row { transition: background-color var(--t1) ease; }
-.log-tbl tbody tr.log-row:hover { background: var(--wash); }
-.log-tbl tbody tr.log-row.open > td { background: var(--surface-2); }
+.log-row { --log-row-bg: var(--surface-1); }
+.log-row:where(:nth-child(even of .log-row)) { --log-row-bg: var(--log-stripe-bg); }
+.log-row.open { --log-row-bg: var(--log-open-bg); }
+.log-row:has(.row-toggle:focus-visible) { --log-row-bg: var(--log-hover-bg); }
+.log-row:active { --log-row-bg: var(--log-press-bg); }
+.log-tbl tbody tr.log-row > td { background-color: var(--log-row-bg); }
+.log-tbl tbody tr.log-row.open > td:first-child {
+  box-shadow: inset 2px 0 var(--accent), 1px 0 var(--hairline);
+}
 .cell-time { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--ink-subtle); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cell-pool { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell-caller { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-muted); }
@@ -88,9 +115,20 @@
 .att-n { font-variant-numeric: tabular-nums; }
 .att-429 { font-size: 11px; color: var(--warn-ink); background: var(--warn-tint); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
 .row-toggle { border: none; background: transparent; color: var(--ink-subtle); cursor: pointer; padding: 2px 6px; border-radius: 6px; min-width: 28px; min-height: 28px; line-height: 1; }
-.row-toggle:hover { color: var(--ink); background: var(--surface-2); }
-.row-toggle::after { content: "▸"; font-size: 12px; }
-.log-row.open .row-toggle::after { content: "▾"; }
+.row-toggle:is(:focus-visible, [aria-expanded="true"]) { color: var(--acc-ink); background: var(--acc-tint); }
+.row-toggle:active { color: var(--ink); background: var(--log-press-bg); }
+.row-toggle::after { content: "▸"; display: inline-block; font-size: 14px; }
+.row-toggle[aria-expanded="true"]::after { transform: rotate(90deg); }
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .log-row:hover:not(:active) { --log-row-bg: var(--log-hover-bg); }
+  .log-row:hover .row-toggle:not(:active) { color: var(--acc-ink); background: var(--acc-tint); }
+  .log-row:hover .row-toggle:hover:not(:active) { color: var(--ink); background: var(--log-press-bg); }
+}
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .row-toggle { transition: background-color var(--t1) ease, color var(--t1) ease, transform var(--t1) var(--ease-out); }
+  .row-toggle:active { transform: scale(.92); }
+  .row-toggle::after { transition: transform var(--t1) var(--ease-out); }
+}
 tr.log-chain { display: none; }
 tr.log-chain.show { display: table-row; }
 tr.log-chain > td { background: var(--surface-2); padding: 10px 14px 12px; }
@@ -111,20 +149,19 @@ tr.log-chain > td { background: var(--surface-2); padding: 10px 14px 12px; }
 .rsn-skip { background: var(--surface-1); color: var(--ink-subtle); }
 .rsn-warn { background: var(--warn-tint); color: var(--warn-ink); }
 .rsn-neutral { background: var(--surface-1); color: var(--ink-subtle); }
+/* 展开的链路贴合表格容器的可见宽度，长模型名也可直接读完。 */
+.chain-head, .log-steps { max-width: calc(100cqw - 26px); overflow-wrap: anywhere; }
+.log-step .rsn { white-space: normal; }
 
 /* ── 4. 吞吐 sparkline（随轮询推进的新增请求数） ── */
-.live-spark { display: inline-flex; align-items: flex-end; margin-left: 10px; vertical-align: -3px; }
+.live-spark { display: inline-flex; align-items: flex-end; vertical-align: -3px; }
 .live-spark svg { display: block; }
-.live-spark .spark-head { animation: sparkHead 2s ease-in-out infinite; }
-@keyframes sparkHead { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 @media (max-width: 767px) { .live-spark { display: none; } }
 
-/* ── 5. 首屏 KPI 骨架（结构化占位，6 块对位；沿用全局 skelSweep 微光，仅首载） ──
-   轮询刷新不重放骨架（行按 id 原地更新），不给轮询加场动画。 */
+/* ── 5. 首屏 KPI 骨架（静态结构化占位，轮询按 id 原地更新） ── */
 .kpi.sk { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: 7px; }
 .kpi.sk i { display: block; height: 9px; border-radius: 4px; background: var(--ink-subtle); opacity: .2; }
 .kpi.sk i.v { height: 15px; width: 58%; opacity: .28; }
-.kpi.sk::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 32%, var(--wash) 50%, transparent 68%); transform: translateX(-100%); animation: skelSweep 1.5s linear infinite; }
 
 /* ── 6. 空态：真空数据 vs 筛选无匹配，各给一个明确的下一步动作 ── */
 .log-empty { padding: 30px 14px; text-align: center; }
@@ -138,9 +175,15 @@ tr.log-chain > td { background: var(--surface-2); padding: 10px 14px 12px; }
    选中文本时不误触（见 JS 的 selection 判定）。 */
 .log-tbl tbody tr.log-row { cursor: pointer; }
 
+@media (max-width: 1023px) {
+  .kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (max-width: 767px) {
-  .kpi-row { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
-  .kpi-v { font-size: 18px; }
+  .page-head .toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .page-head .toolbar select.inp { width: 100% !important; min-width: 0 !important; }
+  #log-pool-filter { max-width: 100%; }
+  .kpi { min-height: 62px; padding: 8px 10px; }
+  .kpi-v { font-size: 20px; }
   /* 表头偏移在手机端同样恒为 0（见上方第 8 条）：这里曾写 top:52px 让位顶栏，
      结果表头被顶下 52px 压住首行（手机版「标题重合半行」的根因）。 */
 
@@ -155,12 +198,15 @@ tr.log-chain > td { background: var(--surface-2); padding: 10px 14px 12px; }
   .log-tbl thead th:nth-child(9) { font-size: 0; padding-left: 0; padding-right: 0; }
   .log-tbl tbody td:nth-child(9) { padding-left: 1px; padding-right: 1px; }
   .log-tbl { min-width: 0; }
-  .log-tbl tbody td { padding: 7px 8px; }
+  .log-tbl thead th, .log-tbl tbody td { padding: 7px 8px; }
+  .log-tbl tbody tr.log-row { height: 44px; }
+  .row-toggle { min-width: 44px; min-height: 40px; }
   .cell-model { max-width: 120px; }
   .cell-pool { max-width: 84px; }
   .st-reason { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+  .chain-head, .log-steps { max-width: calc(100vw - 50px); max-width: calc(100cqw - 16px); overflow-wrap: anywhere; }
   /* 手机上的横滑提示（桌面有可见滚动条，不需要） */
-  .log-hint { display: block; }
+  .log-hint { display: block; margin: 0 0 6px; }
 }
 </style>
 </head>
@@ -170,7 +216,7 @@ tr.log-chain > td { background: var(--surface-2); padding: 10px 14px 12px; }
 <div id="hmg-drawermask"></div>
 <main class="hmg-main">
   <div class="page-head">
-    <h1>调用记录</h1><span class="sub" title="每次请求一行 · 行尾展开完整选模链路 · 每 5 秒自动刷新"><i class="live-dot"></i>每次请求一行 · 行尾展开选模链路 · 每 5 秒刷新</span><span class="sp"></span><span class="live-spark" id="live-spark" title="近 4 分钟新增请求数（每 5 秒轮询采样一次）" aria-hidden="true"></span>
+    <h1>调用记录</h1><span class="sub" title="每次请求一行 · 行尾展开完整选模链路 · 每 5 秒自动刷新"><i class="live-dot"></i>每次请求一行 · 行尾展开选模链路 · 每 5 秒刷新</span><span class="live-spark" id="live-spark" title="近 4 分钟新增请求数（每 5 秒轮询采样一次）" aria-hidden="true"></span>
     <div class="toolbar">
       <select id="log-pool-filter" class="inp" style="width:auto;min-width:118px" onchange="loadDecisions()">
         <option value="">全部池</option>
@@ -187,10 +233,10 @@ tr.log-chain > td { background: var(--surface-2); padding: 10px 14px 12px; }
         <option value="3600">近 1 小时</option>
         <option value="86400">近 24 小时</option>
       </select>
-      <button class="btn btn-ghost btn-sm" onclick="HMG.busy(this, loadDecisions())">刷新</button>
+      <button data-icon="refresh" data-motion="refresh" class="btn btn-ghost btn-sm" onclick="HMG.busy(this, loadDecisions())">刷新</button>
     </div>
   </div>
-  <div class="kpi-row" id="log-kpi" aria-busy="true"><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div></div>
+  <div class="kpi-row hmg-glass" id="log-kpi" aria-busy="true"><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div><div class="kpi sk"><i></i><i class="v"></i></div></div>
   <p class="log-hint">← 左右滑动查看全部列 ·「时间」列已固定在左侧</p>
   <div class="tbl-wrap log-tbl-wrap" id="log-tbl-wrap">
     <table class="tbl log-tbl">
@@ -517,7 +563,7 @@ function emptyHtml() {
   if (raw === 0) {
     return `<div class="log-empty-t">${pool ? "「" + esc(pool) + "」池暂无调用记录" : "暂无调用记录"}</div>`
       + `<div class="log-empty-d">${pool ? "该池最近保留的调用记录为空。可换一个池，或等有请求进来后再看。" : "发起一次请求后这里会显示每次请求的状态、最终模型、延迟与 token。"}</div>`
-      + `<div class="log-empty-a"><button class="btn btn-ghost btn-sm" onclick="HMG.busy(this, loadDecisions())">刷新</button></div>`;
+      + `<div class="log-empty-a"><button data-motion="refresh" class="btn btn-ghost btn-sm" onclick="HMG.busy(this, loadDecisions())">${HMG_ICONS.refresh} 刷新</button></div>`;
   }
   return `<div class="log-empty-t">当前筛选没有匹配的请求</div>`
     + `<div class="log-empty-d">已拉取 ${raw} 条记录，但当前的状态 / 时间条件没有命中。</div>`
